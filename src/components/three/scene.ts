@@ -18,7 +18,6 @@ export function createScene(canvas: HTMLCanvasElement, kind: SceneKind, initial:
   const backgroundScene = new THREE.Scene();
   const backgroundCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   let backgroundMaterial: THREE.ShaderMaterial | undefined;
-  let themeMix = 0;
   const landscape = new THREE.Scene();
   const landscapeCamera = new THREE.PerspectiveCamera(53, 1, .1, 110);
   landscapeCamera.position.set(0, 3.5, 9); landscapeCamera.lookAt(0, -1.4, -15);
@@ -45,15 +44,15 @@ export function createScene(canvas: HTMLCanvasElement, kind: SceneKind, initial:
   }
   if (kind === 'cinematic') {
     backgroundMaterial = track(new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
-      uniforms: { theme: { value: 0 }, clock: { value: 0 }, glitch: {value:0} },
+      uniforms: { clock: { value: 0 }, glitch: {value:0} },
       vertexShader: `void main(){gl_Position=vec4(position.xy,0.,1.);}`,
-      fragmentShader: `uniform float theme; uniform float clock; uniform float glitch;
+      fragmentShader: `uniform float clock; uniform float glitch;
         float b2(vec2 p){return p.y<1. ? (p.x<1. ? 0. : 2.) : (p.x<1. ? 3. : 1.);}
         float b8(vec2 p){return b2(mod(p,2.))*16.+b2(mod(floor(p/2.),2.))*4.+b2(mod(floor(p/4.),2.));}
         void main(){vec2 p=floor(gl_FragCoord.xy); float d=(b8(mod(p,8.))+.5)/64.-.5;
-          float shade=mix(.027,.886,theme); float grain=(d*.014)*(0.25+theme*.75);
+          float shade=.027; float grain=d*.0035;
           float glow=.012*sin(p.x*.003+clock*.12)*sin(p.y*.004-clock*.09); glow += glitch * .025 * step(.985,fract(p.y*.03));
-          vec3 base=mix(vec3(shade),vec3(shade,shade*.993,shade*.972),theme);
+          vec3 base=vec3(shade);
           gl_FragColor=vec4(clamp(base+grain+glow,0.,1.),1.);}` }));
     backgroundScene.add(new THREE.Mesh(track(new THREE.PlaneGeometry(2, 2)), backgroundMaterial));
     renderer.autoClear = false;
@@ -63,9 +62,9 @@ export function createScene(canvas: HTMLCanvasElement, kind: SceneKind, initial:
     const cols = software ? 90 : 156, rows = software ? 75 : 130;
     for (let z = 0; z < rows; z++) for (let x = 0; x < cols; x++) vertices.push((x / (cols - 1) - .5) * 48, 0, 7 - z / (rows - 1) * 65);
     const grid = track(new THREE.BufferGeometry()); grid.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    landscapeMaterial = track(new THREE.ShaderMaterial({ transparent:true, depthWrite:false, uniforms:{ clock:{value:0}, light:{value:0}, pixelRatio:{value:renderer.getPixelRatio()} },
+    landscapeMaterial = track(new THREE.ShaderMaterial({ transparent:true, depthWrite:false, uniforms:{ clock:{value:0}, pixelRatio:{value:renderer.getPixelRatio()} },
       vertexShader:`uniform float clock; uniform float pixelRatio; varying float fade; void main(){vec3 p=position; p.y=-2.0 + sin(p.x*.42+clock*.46)*.58 + cos(p.z*.31-clock*.34)*.42 + sin(p.x*.18+p.z*.2+clock*.22)*.65; vec4 mv=modelViewMatrix*vec4(p,1.); fade=clamp(1.0-(-mv.z-5.0)/58.0,0.0,1.0); gl_PointSize=clamp((30.0 / -mv.z)*pixelRatio, 1.1, 3.8); gl_Position=projectionMatrix*mv;}`,
-      fragmentShader:`uniform float light; varying float fade; void main(){float d=length(gl_PointCoord-.5); float dotAlpha=1.0-smoothstep(.27,.5,d); gl_FragColor=vec4(mix(vec3(.80,.80,.83),vec3(.08),light),dotAlpha*fade*mix(.82,.20,light));}` }));
+      fragmentShader:`varying float fade; void main(){float d=length(gl_PointCoord-.5); float dotAlpha=1.0-smoothstep(.27,.5,d); gl_FragColor=vec4(vec3(.80,.80,.83),dotAlpha*fade*.82);}` }));
     landscape.add(new THREE.Points(grid, landscapeMaterial)); canvas.dataset.wave = 'perspective';
   }
   const metal = track(new THREE.MeshStandardMaterial({ color: 0xbcbcbc, metalness: .96, roughness: .22 }));
@@ -134,9 +133,6 @@ export function createScene(canvas: HTMLCanvasElement, kind: SceneKind, initial:
       for (let i=0;i<5;i++) { const shard = new THREE.Mesh(archGeo, i%2 ? graphite : obsidian); const a=i*Math.PI*2/5; shard.position.set(Math.cos(a)*1.35,Math.sin(a)*1.25,-.2); shard.rotation.z=a; shard.scale.set(.18,.45,.23); geodesic.add(shard); }
       geodesic.add(new THREE.Mesh(track(new THREE.IcosahedronGeometry(1.61,1)),track(new THREE.MeshBasicMaterial({color:0x999999,wireframe:true,transparent:true,opacity:.32}))));
       root.add(geodesic); forms.push(geodesic);
-      const silverCore = new THREE.Group(); silverCore.add(new THREE.Mesh(track(new THREE.IcosahedronGeometry(1.65,software?1:2)),lightMetal));
-      silverCore.add(new THREE.Mesh(track(new THREE.IcosahedronGeometry(1.66,1)),track(new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true,transparent:true,opacity:.2}))));
-      root.add(silverCore); forms.push(silverCore);
       forms.forEach((form, i) => form.scale.setScalar(i ? .001 : 1));
     }
   } else if (kind === 'balance') {
@@ -178,7 +174,7 @@ export function createScene(canvas: HTMLCanvasElement, kind: SceneKind, initial:
       if (kind === 'cinematic') {
         const chapter = state.chapter ?? 0;
         const home = state.homeScene;
-        const selected = home === undefined ? (chapter < 3 ? 0 : chapter - 2) : [0, 5, 6, 7][home] ?? 0;
+        const selected = home === undefined ? (chapter < 3 ? 0 : chapter - 2) : [0, 5, 6][home] ?? 0;
         const damping = reduced() ? 1 : Math.min(1, dt * 2.8);
         forms.forEach((form, i) => { const target = i === selected ? (home === 1 ? (camera.aspect < 1 ? .40 : .82) : home === 2 ? (camera.aspect < 1 ? .43 : .90) : home === 0 && camera.aspect < 1 ? .65 : 1) : .001; form.scale.setScalar(THREE.MathUtils.lerp(form.scale.x, target, damping)); form.visible = i === selected || form.scale.x > .01; });
         const targetX = home !== undefined ? (home === 0 ? 0 : (camera.aspect < 1 ? .48 : home === 1 ? 2.45 : home === 2 ? 2.45 : 2.4)) : chapter === 0 ? 0 : (camera.aspect < 1 ? 1.0 : 2.25);
@@ -208,18 +204,16 @@ export function createScene(canvas: HTMLCanvasElement, kind: SceneKind, initial:
       (wave.material as THREE.ShaderMaterial).uniforms.time.value = time;
     }
     if (backgroundMaterial) {
-      const light = state.homeScene === 1 || state.homeScene === 2 ? 1 : 0;
-      themeMix = THREE.MathUtils.lerp(themeMix, light, reduced() ? 1 : Math.min(1, dt * 2));
-      backgroundMaterial.uniforms.theme.value = themeMix; backgroundMaterial.uniforms.clock.value = time; glitchStrength *= .90; backgroundMaterial.uniforms.glitch.value = reduced() ? 0 : glitchStrength;
+      backgroundMaterial.uniforms.clock.value = time; glitchStrength *= .90; backgroundMaterial.uniforms.glitch.value = reduced() ? 0 : glitchStrength;
       renderer.clear(); renderer.render(backgroundScene, backgroundCamera); renderer.clearDepth();
       if (landscapeMaterial) {
-        landscapeMaterial.uniforms.clock.value = time; landscapeMaterial.uniforms.light.value = themeMix;
+        landscapeMaterial.uniforms.clock.value = time;
         const targetX = pointerX * 1.2 + (state.homeScene ?? 0) * .45;
         landscapeCamera.position.x = THREE.MathUtils.lerp(landscapeCamera.position.x, targetX, reduced() ? 1 : Math.min(1,dt*1.8));
         landscapeCamera.lookAt(0, -1.4 + pointerY * .3, -15); renderer.render(landscape, landscapeCamera); renderer.clearDepth();
       }
-      if (canvas.dataset.homeScene !== String(state.homeScene ?? '')) canvas.dataset.homeScene = String(state.homeScene ?? ''); canvas.dataset.form = state.homeScene === undefined ? 'interior' : ['chrome-rings','obsidian-prisms','obsidian-geodesic','silver-core'][state.homeScene] ?? 'chrome-rings';
-      canvas.dataset.theme = themeMix > .5 ? 'light' : 'dark';
+      if (canvas.dataset.homeScene !== String(state.homeScene ?? '')) canvas.dataset.homeScene = String(state.homeScene ?? ''); canvas.dataset.form = state.homeScene === undefined ? 'interior' : ['chrome-rings','obsidian-prisms','obsidian-geodesic'][state.homeScene] ?? 'chrome-rings';
+      canvas.dataset.theme = 'dark';
     }
     renderer.render(scene, camera);
     if (kind === 'cinematic' && canvas.dataset.chapter !== String(state.chapter ?? 0)) canvas.dataset.chapter = String(state.chapter ?? 0);
