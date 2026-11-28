@@ -26,6 +26,9 @@ SmartScreen warnings. The installer uses the Evergreen WebView2 Runtime if
 already installed; otherwise it downloads the Microsoft bootstrapper during
 setup, which requires a network connection. The runtime is not bundled.
 The workflow definition must first exist on the repository's default branch.
+It also runs for pull requests. Tauri's npm API, CLI and Rust crate are pinned to
+the same release; update them together. `node scripts/check-desktop-bundle.mjs`
+checks the exported entry point and configured NSIS inputs before native tests.
 
 In desktop mode, saving the tweak package creates a new subfolder under the
 current user's Desktop `RustFlow_Tweaks` folder and selects `README.txt` in Explorer. It
