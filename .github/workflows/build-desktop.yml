@@ -3,6 +3,7 @@ name: Build Windows installer
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -26,6 +27,8 @@ jobs:
         run: npm ci
       - name: Export desktop frontend
         run: npm run build:desktop
+      - name: Verify desktop bundle inputs
+        run: node scripts/check-desktop-bundle.mjs
       - name: Test native code
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build NSIS installer
