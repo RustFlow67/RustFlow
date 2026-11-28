@@ -3,7 +3,8 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronRight } from "lucide-react";
-import ShiftLogo from "./ShiftLogo";
+import ShiftLogo, { SHIFT_LOGO_SVG } from "./ShiftLogo";
+import { GlassIconReveal } from "./ui/liquid-glass-logo-reveal";
 import WebGLScene from "./three/WebGLScene";
 
 
@@ -48,9 +49,18 @@ export default function Onboarding({ children }: { children: ReactNode }) {
     let alive = true;
     queueMicrotask(() => {
       if (!alive) return;
+      const url = new URL(window.location.href);
+      const replay = url.searchParams.get('onboarding') === '1';
       let completed = false;
-      try { completed = localStorage.getItem('shift_web_device_onboarded') === 'true'; } catch { /* storage may be unavailable */ }
-      setOpen(!completed); setReady(true);
+      try {
+        if (replay) localStorage.removeItem('shift_web_device_onboarded');
+        completed = localStorage.getItem('shift_web_device_onboarded') === 'true';
+      } catch { /* storage may be unavailable */ }
+      if (replay) {
+        url.searchParams.delete('onboarding');
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+      setOpen(replay || !completed); setReady(true);
     });
     return () => { alive = false; };
   }, []);
@@ -86,7 +96,8 @@ export default function Onboarding({ children }: { children: ReactNode }) {
   return <OnboardingContext.Provider value={{ready,open}}>
     <div inert={!ready || open} aria-hidden={!ready || open || undefined} style={{visibility:ready && !open ? "visible" : "hidden"}}>{children}</div>
     {ready && open && <div className={`shift-setup-overlay${exiting ? " shift-setup-exiting" : ""}`}>
-      <WebGLScene kind="core" className="setup-core" state={{ step, accepted }} />
+      <WebGLScene kind="core" className={step === 0 ? "setup-core setup-core-welcome" : "setup-core"} state={{ step, accepted }} />
+      {step === 0 && <GlassIconReveal className="setup-glass-reveal" data-testid="setup-glass-reveal" aria-hidden="true" logo={SHIFT_LOGO_SVG} label="SHIFT" look="dark" background="#000000" plateColor="#000000" logoColor="#ffffff" iconPlate={false} loop={false} tileSize={360} logoScale={0.62} tuning={{dispersion:0.12, colorBleed:0.1, halo:0.35}} />}
       {transition > 0 && <div key={transition} className="setup-glitch" aria-hidden="true" />}
       <div className="setup-scene-meta" aria-hidden="true"><span>SHIFT SYSTEMS / 2026</span><span>0{step + 1} / 03</span></div>
       <motion.section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="shift-setup-title" tabIndex={-1} className="shift-setup"
