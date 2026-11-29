@@ -1,0 +1,14 @@
+{
+  "app": {
+    "windows": [{
+      "title": "SHIFT",
+      "width": 1280,
+      "height": 820,
+      "minWidth": 1180,
+      "minHeight": 760,
+      "decorations": false,
+      "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222",
+      "dataDirectory": "shift-ci-smoke"
+    }]
+  }
+}

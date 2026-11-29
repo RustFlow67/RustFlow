@@ -3,7 +3,7 @@ name: Desktop dev native smoke
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/desktop-dev-smoke.yml', 'scripts/desktop-native-smoke.cjs']
+    paths: ['.github/workflows/desktop-dev-smoke.yml', 'scripts/desktop-native-smoke.cjs', 'src-tauri/tauri.smoke.conf.json']
   workflow_dispatch:
 
 permissions:
@@ -30,8 +30,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:RUNNER_TEMP 'shift-dev-out.txt'
           $err = Join-Path $env:RUNNER_TEMP 'shift-dev-err.txt'
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-          $runner = Start-Process -FilePath 'npm.cmd' -ArgumentList @('run','tauri','dev') -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          $runner = Start-Process -FilePath 'npm.cmd' -ArgumentList @('run','tauri','dev','--','--config','src-tauri/tauri.smoke.conf.json') -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
           $deadline = (Get-Date).AddMinutes(12)
           $found = $false
           try {
