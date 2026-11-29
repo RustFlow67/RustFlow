@@ -15,6 +15,9 @@ fn manager_for(id: &str) -> Result<BackupManager,String> {
 pub fn desktop_list_backups() -> Result<Vec<BackupSummary>, String> {
     let mut list=BackupManager::new()?.list_backups()?;
     if let Some(old)=legacy() { list.extend(old.list_backups()?); }
+    // DNS snapshots are restored from Network → Restore previous DNS, not via the
+    // general configuration/system restore action (DNS is stored outside the manifest schema).
+    list.retain(|backup| backup.label != "desktop-dns");
     list.sort_by(|a,b|b.created_at_unix.cmp(&a.created_at_unix));
     Ok(list)
 }
@@ -24,8 +27,10 @@ pub fn desktop_create_backup() -> Result<String, String> { CommandExecutor::new(
 pub fn desktop_restore_backup(id: String) -> Result<RestoreReport, String> {
     let manager=manager_for(&id)?;
     let manifest=manager.load_manifest(&id)?;
-    let system=manifest.power_plan_backup.is_some() || !manifest.registry_backups.is_empty();
-    if system { return Err("Откат системных параметров требует отдельного повышенного helper; автоматический откат пока не выполняется. Снимок сохранён.".into()); }
+    // Restore is an explicit user action. BackupManager restores CFG, registry snapshots
+    // (using a UAC helper for protected HKLM values when needed), and the original power plan.
+    // Do not silently skip system state: report partial failures from the restore manager.
+    let _manifest = manifest;
     manager.restore_backup(Some(&id))
 }
 #[tauri::command]

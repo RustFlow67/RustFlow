@@ -1,12 +1,13 @@
 //! Корневой модуль нативного бэкенда RustFlow для Windows 10/11 (Tauri v2).
 //!
 //! Объединяет модули поиска Steam/Rust, чтения характеристик ПК через WMI/WinAPI,
-//! резервного копирования в `%AppData%/RustFlow/backups/<timestamp>` и диспетчер
+//! резервного копирования в `%AppData%/SHIFT/backups/<timestamp>` и диспетчер
 //! паттерна «Команда» для безопасного применения и отката оптимизаций.
 
 pub mod backup;
 pub mod cleaner;
 pub mod config;
+pub mod network;
 pub mod system;
 pub mod optimization;
 pub mod drivers;
@@ -25,13 +26,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use sysinfo::System;
+use sysinfo::{Disks, System};
 use steam_locator::RustInstallPaths;
 
 /// Shared sampler: CPU load needs two readings separated in time.
 struct TelemetrySampler {
     system: System,
     previous: Option<Instant>,
+    disks: Disks,
+    previous_disk: Option<(u64, u64, Instant)>,
+    gpu_cache: Option<f32>,
+    last_gpu: Option<Instant>,
 }
 
 #[derive(Serialize)]
@@ -44,6 +49,83 @@ struct TelemetrySample {
     ram_used_g_b: Option<f64>,
     #[serde(rename = "ramTotalGB")]
     ram_total_g_b: Option<f64>,
+    disk_used_percent: Option<f32>,
+    disk_total_gb: Option<f64>,
+    disk_free_gb: Option<f64>,
+    disk_read_bps: Option<f64>,
+    disk_write_bps: Option<f64>,
+    gpu_load_percent: Option<f32>,
+}
+
+/// Занятость системного диска и скорость чтения/записи между опросами.
+/// Скорость — разность накопительных счётчиков sysinfo за интервал, а не оценка.
+fn disk_sample(sampler: &mut TelemetrySampler, now: Instant) -> (Option<f32>, Option<f64>, Option<f64>, Option<f64>, Option<f64>) {
+    let system_drive = std::env::var("SystemDrive").unwrap_or_default().to_ascii_uppercase();
+    let sample = {
+        let disks = sampler.disks.list();
+        let disk = disks
+            .iter()
+            .find(|disk| !system_drive.is_empty() && disk.mount_point().to_string_lossy().to_ascii_uppercase().starts_with(&system_drive))
+            .or_else(|| disks.iter().max_by_key(|disk| disk.total_space()));
+        disk.map(|disk| (disk.total_space(), disk.available_space(), disk.usage()))
+    };
+    let Some((total, available, usage)) = sample else {
+        return (None, None, None, None, None);
+    };
+    let used_percent = if total > 0 {
+        Some(((total - available.min(total)) as f64 * 100.0 / total as f64) as f32)
+    } else {
+        None
+    };
+    let (read_bps, write_bps) = match sampler.previous_disk {
+        Some((read, written, previous)) => {
+            let secs = now.duration_since(previous).as_secs_f64();
+            if secs >= 0.2 {
+                (
+                    Some(usage.total_read_bytes.saturating_sub(read) as f64 / secs),
+                    Some(usage.total_written_bytes.saturating_sub(written) as f64 / secs),
+                )
+            } else {
+                (None, None)
+            }
+        }
+        None => (None, None),
+    };
+    sampler.previous_disk = Some((usage.total_read_bytes, usage.total_written_bytes, now));
+    (
+        used_percent,
+        if total > 0 { Some(total as f64 / 1_073_741_824.0) } else { None },
+        Some(available as f64 / 1_073_741_824.0),
+        read_bps,
+        write_bps,
+    )
+}
+
+/// Пиковая загрузка движков GPU через WMI (`Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine`).
+/// Если класс недоступен, возвращается `None` — значение не выдумывается.
+fn query_gpu_load() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use serde::Deserialize;
+        use wmi::WMIConnection;
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct GpuEngine {
+            utilization_percentage: Option<u32>,
+        }
+        let con = WMIConnection::new().ok()?;
+        let rows: Vec<GpuEngine> = con
+            .raw_query("SELECT UtilizationPercentage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine")
+            .ok()?;
+        rows.iter()
+            .filter_map(|row| row.utilization_percentage)
+            .max()
+            .map(|value| value.min(100) as f32)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 #[tauri::command]
@@ -53,7 +135,14 @@ fn read_telemetry(state: tauri::State<'_, Mutex<TelemetrySampler>>) -> Result<Te
     let valid_cpu = sampler.previous.map(|t| now.duration_since(t) >= Duration::from_millis(200)).unwrap_or(false);
     sampler.system.refresh_cpu_all();
     sampler.system.refresh_memory();
+    sampler.disks.refresh();
     sampler.previous = Some(now);
+    let (disk_used_percent, disk_total_gb, disk_free_gb, disk_read_bps, disk_write_bps) = disk_sample(&mut sampler, now);
+    let gpu_due = sampler.last_gpu.map(|t| now.duration_since(t) >= Duration::from_millis(3000)).unwrap_or(true);
+    if gpu_due {
+        sampler.gpu_cache = query_gpu_load();
+        sampler.last_gpu = Some(now);
+    }
     let system = &sampler.system;
     let total = system.total_memory();
     Ok(TelemetrySample {
@@ -61,6 +150,12 @@ fn read_telemetry(state: tauri::State<'_, Mutex<TelemetrySampler>>) -> Result<Te
         cpu_m_hz: system.cpus().first().map(|cpu| cpu.frequency()).filter(|value| *value > 0),
         ram_used_g_b: if total > 0 { Some(system.used_memory() as f64 / 1_073_741_824.0) } else { None },
         ram_total_g_b: if total > 0 { Some(total as f64 / 1_073_741_824.0) } else { None },
+        disk_used_percent,
+        disk_total_gb,
+        disk_free_gb,
+        disk_read_bps,
+        disk_write_bps,
+        gpu_load_percent: sampler.gpu_cache,
     })
 }
 
@@ -311,7 +406,7 @@ fn save_tweak_pack(app: tauri::AppHandle, files: Vec<PackFile>) -> Result<SavedP
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Err(error) = tauri::Builder::default()
-        .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None }))
+        .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None, disks: Disks::new_with_refreshed_list(), previous_disk: None, gpu_cache: None, last_gpu: None }))
         .manage(Mutex::new(system::Monitor::new()))
         .manage(system::PingState(std::sync::Arc::new(Mutex::new(system::PingHistory::default()))))
         .manage(optimization::OperationLock(std::sync::Arc::new(Mutex::new(()))))
@@ -338,7 +433,22 @@ pub fn run() {
             backup::desktop_restore_backup,
             backup::desktop_delete_backup,
             optimization::desktop_run_plan,
+            optimization::desktop_optimize,
+            optimization::desktop_flush_dns,
             drivers::desktop_video_drivers,
+            drivers::desktop_launch_driver,
+            drivers::desktop_hags_state,
+            drivers::desktop_set_hags,
+            network::desktop_network_adapters,
+            network::desktop_set_dns,
+            network::desktop_restore_dns,
+            network::desktop_reset_dns,
+            network::desktop_reset_winsock,
+            cleaner::desktop_scan_cleanup,
+            cleaner::desktop_clean_logs,
+            cleaner::desktop_scan_caches,
+            cleaner::desktop_clean_caches,
+            config::desktop_apply_config,
             read_windows_info,
             read_telemetry,
             find_rust_directory,
