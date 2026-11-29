@@ -22,6 +22,7 @@ const { setTimeout: delay } = require('node:timers/promises');
     if (!await page.evaluate(() => Boolean(window.__TAURI_INTERNALS__))) throw new Error('Tauri IPC is not present');
 
     const nav = page.locator('.desktop-sidebar nav button');
+    const navByName = (name) => page.getByRole('button', { name, exact: true });
     if (await nav.count() !== 6) throw new Error(`Expected six navigation items, found ${await nav.count()}`);
     await page.getByRole('heading', { name: 'Мониторинг.' }).waitFor();
     await page.locator('.desktop-wallpaper').waitFor();
@@ -36,21 +37,21 @@ const { setTimeout: delay } = require('node:timers/promises');
       if (!(key in telemetry)) throw new Error(`Telemetry response is missing ${key}`);
     }
 
-    await nav.filter({ hasText: 'Оптимизация' }).click();
+    await navByName('Оптимизация').click();
     await page.getByRole('heading', { name: 'Оптимизация.' }).waitFor();
     const toggles = page.locator('.tweak-toggle input[type=checkbox]');
     if (await toggles.count() !== 5) throw new Error(`Expected five optimization toggles, found ${await toggles.count()}`);
     if (!await page.getByRole('button', { name: 'ТВИКНУТЬ ПК' }).isVisible()) throw new Error('One-Click action is missing');
 
-    await nav.filter({ hasText: 'Графика и драйверы' }).click();
+    await navByName('Графика и драйверы').click();
     await page.getByRole('heading', { name: 'Графика и драйверы.' }).waitFor();
     await page.getByText('HAGS', { exact: false }).first().waitFor();
 
-    await nav.filter({ hasText: 'Оптимизация сети' }).click();
+    await navByName('Оптимизация сети').click();
     await page.getByRole('heading', { name: 'Оптимизация сети.' }).waitFor();
     await page.getByText('DNS и сетевой адаптер').waitFor();
 
-    await nav.filter({ hasText: 'Обзор' }).click();
+    await navByName('Обзор').click();
     await page.getByRole('heading', { name: 'Обзор системы.' }).waitFor();
     if (await page.getByText('WebGL недоступен', { exact: false }).count()) throw new Error('WebGL scene failed to initialize');
     await page.screenshot({ path: 'desktop-native-smoke.png' });
