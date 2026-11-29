@@ -26,7 +26,7 @@ test('native bridge previews and applies only after confirmation', async ({page}
     Reflect.set(window,'isTauri',true);
     Reflect.set(window,'__TAURI_INTERNALS__',{invoke:async (command:string,args:Record<string,unknown>)=>{
       const calls=JSON.parse(sessionStorage.getItem('native-calls') || '[]');calls.push({command,args});sessionStorage.setItem('native-calls',JSON.stringify(calls));
-      if(command==='desktop_game_running')return false;
+      if(command==='desktop_game_running')return Reflect.get(window,'testGameRunning')===true;
       if(command==='desktop_hardware')return {cpu:'Test CPU',gpu:'Test GPU',ramGb:16,name:'Windows 11'};
       if(command==='desktop_find_rust')return {rustDir:'C:\\Games\\Rust',clientCfgExists:true,isRustRunning:false};
       if(command==='desktop_list_backups')return [];
@@ -37,6 +37,14 @@ test('native bridge previews and applies only after confirmation', async ({page}
   });
   await page.goto('/');
   await expect(page.getByText('Test CPU')).toBeVisible();
+  const canvas=page.locator('.desktop-wallpaper');
+  await expect(canvas).toHaveAttribute('data-active','true');
+  await page.evaluate(()=>{Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>false});window.dispatchEvent(new Event('blur'));});
+  await expect(canvas).toHaveAttribute('data-active','false');
+  await page.evaluate(()=>{Reflect.set(window,'testGameRunning',true);Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});window.dispatchEvent(new Event('focus'));});
+  await expect(canvas).toHaveAttribute('data-active','false');
+  await page.evaluate(()=>{Reflect.set(window,'testGameRunning',false);window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'));});
+
   await page.getByRole('button',{name:'Профили оптимизации'}).click();
   await page.getByRole('button',{name:/Максимум FPS/}).click();
   await expect(page.locator('.desktop-code')).toContainText('graphics.drawdistance "1000"');

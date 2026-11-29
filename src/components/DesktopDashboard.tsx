@@ -39,7 +39,7 @@ export default function DesktopDashboard() {
   const [busy,setBusy]=useState(false);const [notice,setNotice]=useState('');
   useEffect(()=>{
     const host=isTauri();let alive=true;
-    const sync=()=>{if(alive)setFocused(!document.hidden && document.hasFocus());};
+    const sync=()=>{if(!alive)return;const visible=!document.hidden && document.hasFocus();setFocused(visible);if(host && !visible)setGameRunning(null);};
     queueMicrotask(()=>{if(!alive)return;setNative(host);try {setWallpaper(localStorage.getItem('shift-desktop-wallpaper')!=='off');} catch {} sync();if(!host)setGameRunning(false);});
     window.addEventListener('focus',sync);window.addEventListener('blur',sync);document.addEventListener('visibilitychange',sync);
     return()=>{alive=false;window.removeEventListener('focus',sync);window.removeEventListener('blur',sync);document.removeEventListener('visibilitychange',sync);};
