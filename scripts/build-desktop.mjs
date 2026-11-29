@@ -10,6 +10,8 @@ for (const name of ['src', 'public', 'next.config.ts', 'tsconfig.json', 'postcss
   cpSync(path.join(root, name), path.join(stage, name), { recursive: true });
 }
 symlinkSync(path.join(root, 'node_modules'), path.join(stage, 'node_modules'), 'junction');
+// Keep Tailwind's explicit desktop source path resolvable from the staged app CSS.
+symlinkSync(path.join(root, 'desktop-src'), path.join(stage, 'desktop-src'), 'junction');
 for (const route of ['api', 'admin']) rmSync(path.join(stage, 'src/app', route), { recursive: true, force: true });
 // Desktop-only UI sources live outside the public web routes.
 cpSync(path.join(root, 'desktop-src'), path.join(stage, 'src/app'), { recursive: true, force: true });
