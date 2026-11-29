@@ -44,15 +44,15 @@ const { setTimeout: delay } = require('node:timers/promises');
     if (!await page.getByRole('button', { name: 'ТВИКНУТЬ ПК' }).isVisible()) throw new Error('One-Click action is missing');
 
     await navByName('Графика и драйверы').click();
-    await page.getByRole('heading', { name: 'Графика и драйверы.' }).waitFor();
+    await page.locator('.desktop-page-head h1').filter({ hasText: 'Графика и драйверы' }).waitFor();
     await page.getByText('HAGS', { exact: false }).first().waitFor();
 
     await navByName('Оптимизация сети').click();
-    await page.getByRole('heading', { name: 'Оптимизация сети.' }).waitFor();
+    await page.locator('.desktop-page-head h1').filter({ hasText: 'Оптимизация сети' }).waitFor();
     await page.getByText('DNS и сетевой адаптер').waitFor();
 
     await navByName('Обзор').click();
-    await page.getByRole('heading', { name: 'Обзор системы.' }).waitFor();
+    await page.locator('.desktop-page-head h1').filter({ hasText: 'Обзор системы' }).waitFor();
     if (await page.getByText('WebGL недоступен', { exact: false }).count()) throw new Error('WebGL scene failed to initialize');
     await page.screenshot({ path: 'desktop-native-smoke.png' });
     console.log('Native WebView loaded dashboard telemetry, optimization settings, graphics and network tabs.');
