@@ -5,6 +5,10 @@ test('three-column dashboard, navigation and always-on background', async ({page
   await expect(page.getByRole('heading',{name:'Обзор и процессы.'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Быстрые действия'})).toBeVisible();
   await expect(page.locator('.desktop-wallpaper')).toHaveAttribute('data-active','true');
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
+  await expect(page.locator('.desktop-wallpaper')).toHaveAttribute('data-active','false');
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});
+  await expect(page.locator('.desktop-wallpaper')).toHaveAttribute('data-active','true');
   await expect(page.getByRole('button',{name:'3D-фон'})).toHaveCount(0);
   await page.getByRole('button',{name:'Свернуть меню'}).click();
   await expect(page.locator('.desktop-shell')).toHaveClass(/sidebar-collapsed/);
