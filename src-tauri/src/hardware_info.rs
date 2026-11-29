@@ -495,7 +495,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selects_dedicated_gpu_over_integrated_and_virtual() {
+    fn selects_dedicated_gpu_over_integrated_and_virtual() -> Result<(), Box<dyn std::error::Error>> {
         let gpus = vec![
             GpuCandidate {
                 name: "Microsoft Basic Display Adapter".into(),
@@ -510,9 +510,10 @@ mod tests {
                 vram_bytes: Some(12 * 1024 * 1024 * 1024),
             },
         ];
-        let picked = select_primary_gpu(&gpus).unwrap();
+        let picked = select_primary_gpu(&gpus).ok_or("GPU not found")?;
         assert_eq!(picked.name, "NVIDIA GeForce RTX 4070 Ti");
-        assert_eq!(bytes_to_gb_rounded(picked.vram_bytes.unwrap()), Some(12));
+        assert_eq!(bytes_to_gb_rounded(picked.vram_bytes.ok_or("VRAM missing")?), Some(12));
+        Ok(())
     }
 
     #[test]

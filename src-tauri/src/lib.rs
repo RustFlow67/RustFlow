@@ -4,6 +4,12 @@
 //! резервного копирования в `%AppData%/RustFlow/backups/<timestamp>` и диспетчер
 //! паттерна «Команда» для безопасного применения и отката оптимизаций.
 
+pub mod backup;
+pub mod cleaner;
+pub mod config;
+pub mod system;
+pub mod optimization;
+pub mod drivers;
 pub mod backup_manager;
 pub mod command_executor;
 pub mod hardware_info;
@@ -304,27 +310,46 @@ fn save_tweak_pack(app: tauri::AppHandle, files: Vec<PackFile>) -> Result<SavedP
 /// Запускает Tauri-приложение RustFlow с регистрацией всех системных команд.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    if let Err(error) = tauri::Builder::default()
         .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None }))
+        .manage(Mutex::new(system::Monitor::new()))
+        .manage(system::PingState(std::sync::Arc::new(Mutex::new(system::PingHistory::default()))))
+        .manage(optimization::OperationLock(std::sync::Arc::new(Mutex::new(()))))
+        .setup(|app| {
+            use tauri::Emitter;
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                let status = system::game_status();
+                let _ = handle.emit("desktop-rust-status", status);
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            system::desktop_hardware,
+            system::desktop_find_rust,
+            system::desktop_game_running,
+            system::desktop_monitor,
+            system::desktop_ping,
+            config::desktop_read_config,
+            config::desktop_profile,
+            backup::desktop_list_backups,
+            backup::desktop_create_backup,
+            backup::desktop_restore_backup,
+            backup::desktop_delete_backup,
+            optimization::desktop_run_plan,
+            drivers::desktop_video_drivers,
             read_windows_info,
             read_telemetry,
             find_rust_directory,
             locate_steam_rust,
-            backup_client_cfg,
-            apply_client_cfg,
-            write_client_cfg,
-            restore_client_cfg,
-            execute_tweak_plan,
-            rollback_changes,
             list_backups,
             open_official_support,
-            run_driver_action,
             find_driver_installers,
-            save_tweak_pack,
         ])
-        .run(tauri::generate_context!())
-        .expect("Не удалось запустить десктопное приложение RustFlow");
+        .run(tauri::generate_context!()) {
+        eprintln!("Не удалось запустить SHIFT: {error}");
+    }
 }
 
 #[cfg(test)]

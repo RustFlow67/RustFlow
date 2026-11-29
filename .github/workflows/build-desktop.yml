@@ -20,6 +20,8 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
@@ -29,6 +31,14 @@ jobs:
         run: npm run build:desktop
       - name: Verify desktop bundle inputs
         run: node scripts/check-desktop-bundle.mjs
+      - name: Install Chromium for desktop UI tests
+        run: npx playwright install chromium
+      - name: Test desktop dashboard
+        run: npx playwright test --config playwright.desktop.config.ts
+      - name: Check native code
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Clippy native code
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
       - name: Test native code
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build NSIS installer

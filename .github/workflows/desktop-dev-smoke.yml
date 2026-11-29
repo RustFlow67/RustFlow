@@ -1,0 +1,69 @@
+name: Desktop dev native smoke
+
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/desktop-dev-smoke.yml', 'scripts/desktop-native-smoke.cjs', 'src-tauri/**', 'src/components/Desktop*.tsx', 'desktop-src/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tauri-dev:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - name: Launch native Tauri dev window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'shift-dev-out.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'shift-dev-err.txt'
+          $runner = Start-Process -FilePath 'npm.cmd' -ArgumentList @('run','tauri','dev','--','--config','src-tauri/tauri.smoke.conf.json') -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          $deadline = (Get-Date).AddMinutes(12)
+          $found = $false
+          try {
+            while ((Get-Date) -lt $deadline) {
+              $runner.Refresh()
+              if ($runner.HasExited) { break }
+              $window = Get-Process -Name rustflow -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+              if ($window) { $found = $true; break }
+              Start-Sleep -Seconds 5
+            }
+            Get-Content $out -ErrorAction SilentlyContinue
+            Get-Content $err -ErrorAction SilentlyContinue
+            if (-not $found) { throw 'Tauri dev did not produce a native window before timeout or exited early.' }
+            $ErrorActionPreference = 'Continue'
+            $smokeOutput = & node scripts/desktop-native-smoke.cjs 2>&1 | Out-String
+            $smokeExit = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            Write-Host $smokeOutput
+            if ($smokeExit -ne 0) { throw "Native WebView smoke check failed: $smokeOutput" }
+            Write-Host 'Interactive behavior still requires a real Windows desktop.'
+          } catch {
+            $diagnostic = $_.ToString().Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Host "::error::Native smoke: $diagnostic"
+            throw
+          } finally {
+            Get-Process -Name rustflow -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if (-not $runner.HasExited) { Stop-Process -Id $runner.Id -Force -ErrorAction SilentlyContinue }
+          }
+      - name: Upload native window screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-native-smoke
+          path: desktop-native-smoke.png
+          if-no-files-found: error
+          retention-days: 7

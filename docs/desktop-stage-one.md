@@ -1,0 +1,9 @@
+# SHIFT desktop: work in progress
+
+This is not a completed implementation of the requested specification. The Windows Tauri shell is native-only. Its Three.js scene uses local assets and stops scheduling frames when the window is hidden, unfocused, minimized, the game is running, or the game status is unknown. Real hardware and interactive behaviour still require testing on a physical Windows PC.
+
+The reference measurement uses Windows `IcmpSendEcho` to 1.1.1.1, not TCP and not the Rust game server. The displayed loss is for recent ICMP attempts, including timeouts or failures, and may reflect filtering; it is not game packet loss. No A2S_INFO measurement exists yet. Build ID is read from the local Steam app manifest when available.
+
+**Safety gate:** the one-click operation currently reports unsupported actions without changing system settings or client.cfg. No preset key has been verified against a specific Rust buildid; presence in client.cfg is not proof. The older direct change and cleanup IPC commands are no longer registered. Old system-containing backups cannot currently be restored through the UI: a validated elevated helper is required. CFG-only restore remains available and refuses to restore while Rust is running. Unverified profiles, helper/UAC, reversible Windows settings, A2S and overlay remain unfinished; no irreversible cleanup is performed.
+
+Earlier Windows smoke [run](https://github.com/RustFlow67/Shift/actions/runs/46257769088) ran `npm run tauri dev` with a CI-only WebView debug configuration; the corresponding build [run](https://github.com/RustFlow67/Shift/actions/runs/46257769359) passed. These results predate the safety gate and ICMP changes; new changes need their own Windows build and native smoke. CI cannot substitute for testing a physical PC with Rust installed.

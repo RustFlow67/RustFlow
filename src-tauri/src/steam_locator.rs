@@ -31,6 +31,8 @@ pub struct RustInstallPaths {
     pub keys_cfg_exists: bool,
     /// Запущен ли в данный момент процесс `RustClient.exe`.
     pub is_rust_running: bool,
+    /// Steam buildid, when the installation manifest is readable.
+    pub build_id: Option<String>,
 }
 
 /// Нормализует разделители пути из реестра Steam и VDF под Windows-формат.
@@ -137,6 +139,25 @@ pub fn parse_library_folders_vdf(content: &str) -> Vec<PathBuf> {
     paths
 }
 
+/// Extract the numeric buildid from the installed Steam manifest, without network requests.
+pub fn parse_build_id(content:&str) -> Option<String> {
+    tokenize_vdf_strings(content).windows(2).find_map(|pair| {
+        let (key,depth)=pair.first()?;let (value,next_depth)=pair.get(1)?;
+        if *depth==1 && *next_depth==1 && key.eq_ignore_ascii_case("buildid") && !value.is_empty() && value.bytes().all(|b|b.is_ascii_digit()) {Some(value.clone())} else {None}
+    })
+}
+
+#[cfg(test)]
+mod build_id_tests {
+    use super::parse_build_id;
+    #[test]
+    fn reads_only_numeric_top_level_build_id() {
+        assert_eq!(parse_build_id("\"AppState\" { \"buildid\" \"12345\" }"),Some("12345".into()));
+        assert_eq!(parse_build_id("\"AppState\" { \"Other\" { \"buildid\" \"999\" } }"),None);
+        assert_eq!(parse_build_id("\"AppState\" { \"buildid\" \"abc\" }"),None);
+    }
+}
+
 /// Читает корневые директории Steam из реестра Windows (`HKCU\Software\Valve\Steam` и `HKLM`).
 #[cfg(target_os = "windows")]
 fn collect_steam_roots_from_registry() -> Vec<PathBuf> {
@@ -237,7 +258,10 @@ pub fn build_install_paths(steam_dir: &Path, rust_dir: &Path) -> Result<RustInst
     let client_cfg = cfg_dir.join("client.cfg");
     let keys_cfg = cfg_dir.join("keys.cfg");
 
+    let build_id=rust_dir.parent().and_then(Path::parent).map(|p|p.join("appmanifest_252490.acf"))
+        .and_then(|p|fs::read_to_string(p).ok()).and_then(|text|parse_build_id(&text));
     Ok(RustInstallPaths {
+        build_id,
         steam_dir: steam_dir.to_string_lossy().into_owned(),
         rust_dir: rust_dir.to_string_lossy().into_owned(),
         cfg_dir: cfg_dir.to_string_lossy().into_owned(),
@@ -375,21 +399,22 @@ mod tests {
     }
 
     #[test]
-    fn build_install_paths_finds_cfg_files() {
+    fn build_install_paths_finds_cfg_files() -> Result<(), Box<dyn std::error::Error>> {
         let base = std::env::temp_dir().join(format!("rustflow_steam_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let rust_dir = base.join("steamapps").join("common").join("Rust");
         let cfg_dir = rust_dir.join("cfg");
-        fs::create_dir_all(&cfg_dir).unwrap();
-        fs::write(rust_dir.join("RustClient.exe"), b"stub").unwrap();
-        fs::write(cfg_dir.join("client.cfg"), b"gc.buffer \"2048\"\n").unwrap();
+        fs::create_dir_all(&cfg_dir)?;
+        fs::write(rust_dir.join("RustClient.exe"), b"stub")?;
+        fs::write(cfg_dir.join("client.cfg"), b"gc.buffer \"2048\"\n")?;
 
-        let paths = build_install_paths(&base, &rust_dir).unwrap();
+        let paths = build_install_paths(&base, &rust_dir)?;
         assert!(paths.client_cfg_exists);
         assert!(!paths.keys_cfg_exists);
         assert!(paths.client_cfg_path.ends_with("client.cfg"));
         assert!(paths.keys_cfg_path.ends_with("keys.cfg"));
 
         let _ = fs::remove_dir_all(&base);
+        Ok(())
     }
 }

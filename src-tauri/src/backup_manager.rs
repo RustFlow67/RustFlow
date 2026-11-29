@@ -150,8 +150,19 @@ impl BackupManager {
             .map_err(|e| format!("Не удалось создать папку резервных копий: {e}"))?;
 
         let now = unix_seconds_now();
-        let seq = BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let backup_id = format!("{}-{:03}", format_timestamp_utc(now), seq % 1000);
+        let stamp = format_timestamp_utc(now);
+        let backup_prefix = format!("backup_{}-{}-{}_{}-{}-{}", &stamp[0..4], &stamp[4..6], &stamp[6..8], &stamp[9..11], &stamp[11..13], &stamp[13..15]);
+        let mut selected = None;
+        for _ in 0..1000 {
+            let seq = BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let id = if seq == 1 { backup_prefix.clone() } else { format!("{backup_prefix}_{seq:03}") };
+            match fs::create_dir(self.base_dir.join(&id)) {
+                Ok(()) => { selected = Some(id); break; }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("Не удалось создать резервную копию: {e}")),
+            }
+        }
+        let backup_id = selected.ok_or("Не удалось выделить имя резервной копии.")?;
         let session_dir = self.base_dir.join(&backup_id);
 
         fs::create_dir_all(session_dir.join("cfg"))
@@ -436,7 +447,7 @@ fn default_backup_root() -> Result<PathBuf, String> {
     if let Some(appdata) = std::env::var_os("APPDATA") {
         let p = PathBuf::from(appdata);
         if !p.as_os_str().is_empty() {
-            return Ok(p.join("RustFlow").join("backups"));
+            return Ok(p.join("SHIFT").join("backups"));
         }
     }
     if let Some(home) = std::env::var_os("HOME") {
@@ -497,28 +508,26 @@ pub fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .map_err(|e| format!("Не удалось создать папку «{}»: {e}", parent.display()))?;
     }
     let tmp_name = format!(
-        ".{}.tmp-{}",
+        ".{}.tmp-{}-{}",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-        std::process::id()
+        std::process::id(),
+        BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     );
     let tmp_path = path.with_file_name(tmp_name);
     {
         let mut f = OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .open(&tmp_path)
             .map_err(|e| format!("Не удалось открыть временный файл {}: {e}", tmp_path.display()))?;
         f.write_all(bytes)
             .and_then(|_| f.sync_all())
             .map_err(|e| format!("Ошибка записи файла {}: {e}", tmp_path.display()))?;
     }
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|e| format!("Не удалось обновить файл {}: {e}", path.display()))?;
+    if let Err(error) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Не удалось завершить сохранение {}: {error}", path.display()));
     }
-    fs::rename(&tmp_path, path)
-        .map_err(|e| format!("Не удалось завершить сохранение {}: {e}", path.display()))?;
     Ok(())
 }
 
@@ -1004,46 +1013,48 @@ mod tests {
     }
 
     #[test]
-    fn hex_roundtrip_works() {
+    fn hex_roundtrip_works() -> Result<(), Box<dyn std::error::Error>> {
         let original = vec![0x01, 0x00, 0xfe, 0xff, 0x2a];
         let hex = encode_hex(&original);
         assert_eq!(hex, "0100feff2a");
-        assert_eq!(decode_hex(&hex).unwrap(), original);
+        assert_eq!(decode_hex(&hex)?, original);
+        Ok(())
     }
 
     #[test]
-    fn cfg_snapshot_and_full_restore_existing_and_absent_files() {
+    fn cfg_snapshot_and_full_restore_existing_and_absent_files() -> Result<(), Box<dyn std::error::Error>> {
         let base = std::env::temp_dir().join(format!("rustflow_backup_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let backups_root = base.join("backups");
         let game_cfg = base.join("Rust").join("cfg");
-        fs::create_dir_all(&game_cfg).unwrap();
+        fs::create_dir_all(&game_cfg)?;
 
         let existing_cfg = game_cfg.join("client.cfg");
         let new_cfg = game_cfg.join("keys.cfg");
-        fs::write(&existing_cfg, b"gc.buffer \"256\"\n").unwrap();
+        fs::write(&existing_cfg, b"gc.buffer \"256\"\n")?;
 
         let manager = BackupManager::with_base_dir(backups_root);
-        let id = manager.create_session("test-session").unwrap();
+        let id = manager.create_session("test-session")?;
 
-        manager.snapshot_cfg_file(&id, &existing_cfg).unwrap();
-        manager.snapshot_cfg_file(&id, &new_cfg).unwrap();
+        manager.snapshot_cfg_file(&id, &existing_cfg)?;
+        manager.snapshot_cfg_file(&id, &new_cfg)?;
 
         // Повторный вызов в той же сессии не должен перезатирать исходный снимок.
-        fs::write(&existing_cfg, b"gc.buffer \"4096\"\n").unwrap();
-        fs::write(&new_cfg, b"bind f1 consoletoggle\n").unwrap();
-        manager.snapshot_cfg_file(&id, &existing_cfg).unwrap();
+        fs::write(&existing_cfg, b"gc.buffer \"4096\"\n")?;
+        fs::write(&new_cfg, b"bind f1 consoletoggle\n")?;
+        manager.snapshot_cfg_file(&id, &existing_cfg)?;
 
-        let report = manager.restore_backup(Some(&id)).unwrap();
+        let report = manager.restore_backup(Some(&id))?;
         assert_eq!(report.restored_cfg_files, 2);
         assert_eq!(
-            fs::read_to_string(&existing_cfg).unwrap(),
+            fs::read_to_string(&existing_cfg)?,
             "gc.buffer \"256\"\n"
         );
         assert!(!new_cfg.exists());
-        assert!(manager.load_manifest(&id).unwrap().restored);
+        assert!(manager.load_manifest(&id)?.restored);
 
         let _ = fs::remove_dir_all(&base);
+        Ok(())
     }
 
     #[test]
