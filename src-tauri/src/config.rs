@@ -15,6 +15,8 @@ pub fn desktop_read_config() -> Result<ConfigPreview, String> {
     Ok(ConfigPreview { entries: parse_cfg_entries(&contents)?, path: install.client_cfg_path })
 }
 
+// Round installed RAM to GiB: >=32 GiB -> 4096 MiB; >=16 -> 2048;
+// 12-15 -> 1024 and smaller systems -> 256 MiB.
 fn gc_for_ram(bytes: u64) -> &'static str {
     let gib = bytes.saturating_add(536_870_912) / 1_073_741_824;
     if gib >= 32 { "4096" } else if gib >= 16 { "2048" } else if gib >= 12 { "1024" } else { "256" }
@@ -72,6 +74,19 @@ fn valid_entry(entry: &CfgKeyValue) -> bool {
     }
 }
 
+/// Profiles only alter keys already present in this installation's client.cfg.
+pub(crate) fn filter_existing_entries(raw: &str, entries: Vec<CfgKeyValue>) -> Result<(Vec<CfgKeyValue>,Vec<String>),String> {
+    let present: HashSet<String> = parse_cfg_entries(raw.trim_start_matches('\u{feff}'))?.into_iter().map(|item|item.key.to_ascii_lowercase()).collect();
+    let (accepted,skipped): (Vec<_>,Vec<_>)=entries.into_iter().partition(|item|present.contains(&item.key.to_ascii_lowercase()));
+    Ok((accepted,skipped.into_iter().map(|item|item.key).collect()))
+}
+pub(crate) fn filter_installed_config(entries: Vec<CfgKeyValue>) -> Result<(Vec<CfgKeyValue>,Vec<String>),String> {
+    if steam_locator::is_rust_running() { return Err("Закройте Rust перед изменением конфигурации.".into()); }
+    let install=steam_locator::locate_rust_installation(None)?;
+    let raw=fs::read_to_string(&install.client_cfg_path).map_err(|e|format!("Не удалось прочитать существующий client.cfg: {e}"))?;
+    filter_existing_entries(&raw,entries)
+}
+
 #[tauri::command]
 pub fn desktop_apply_config(entries: Vec<CfgKeyValue>) -> Result<CommandOutcome, String> {
     if entries.is_empty() || entries.len()>32 { return Err("Недопустимое количество параметров.".into()); }
@@ -79,12 +94,23 @@ pub fn desktop_apply_config(entries: Vec<CfgKeyValue>) -> Result<CommandOutcome,
     for entry in &entries {
         if !valid_entry(entry) || !keys.insert(entry.key.clone()) { return Err(format!("Недопустимое или повторное значение: {}.",entry.key)); }
     }
-    CommandExecutor::new()?.apply_desktop_entries(entries)
+    let (entries,skipped)=filter_installed_config(entries)?;
+    if entries.is_empty() { return Err(format!("Ни один ключ не найден в client.cfg. Пропущено: {}",skipped.join(", "))); }
+    let mut outcome=CommandExecutor::new()?.apply_desktop_entries(entries)?;
+    if !skipped.is_empty() { outcome.message.push_str(&format!(" Пропущены отсутствующие ключи: {}.",skipped.join(", "))); }
+    Ok(outcome)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_existing_keys_are_selected() -> Result<(),String> {
+        let entries=vec![CfgKeyValue{key:"graphics.quality".into(),value:"0".into()},CfgKeyValue{key:"gc.buffer".into(),value:"2048".into()}];
+        let (selected,skipped)=filter_existing_entries("\u{feff}graphics.quality \"2\"\r\n// gc.buffer \"1\"",entries)?;
+        assert_eq!(selected.len(),1); assert_eq!(selected.first().map(|e|e.key.as_str()),Some("graphics.quality"));
+        assert_eq!(skipped,vec!["gc.buffer"]); Ok(())
+    }
     #[test]
     fn profiles_are_bounded_and_gc_depends_on_ram() -> Result<(),String> {
         for id in ["potato","combat"] {

@@ -342,6 +342,7 @@ pub fn run() {
             cleaner::desktop_scan_caches,
             cleaner::desktop_clean_caches,
             optimization::desktop_optimize,
+            optimization::desktop_run_plan,
             optimization::desktop_flush_dns,
             drivers::desktop_video_drivers,
             drivers::desktop_launch_driver,
