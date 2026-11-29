@@ -1,0 +1,51 @@
+appId: com.rustflow.shift
+productName: SHIFT
+asar: true
+compression: maximum
+directories:
+  output: release-electron
+files:
+  - dist-electron/**
+  - out/**
+  - package.json
+  - node_modules/systeminformation/**
+extraResources:
+  - from: electron/sidecar/publish
+    to: sidecar/publish
+    filter:
+      - 'shift-hardware-host.exe'
+  - from: assets/bin
+    to: bin
+    filter:
+      - '**/*'
+      - '!**/.gitkeep'
+      - '!**/README*'
+  - from: assets/previews
+    to: assets/previews
+    filter:
+      - '**/*'
+      - '!**/.gitkeep'
+      - '!**/README*'
+  - from: assets/tweaks
+    to: assets/tweaks
+    filter:
+      - '**/*'
+      - '!**/.gitkeep'
+      - '!**/README*'
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: SHIFT-Setup-${version}-x64.${ext}
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SHIFT
+  runAfterFinish: true
+  displayLanguageSelector: false
+fileAssociations: []

@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { desktopInvoke as invoke } from '@/services/desktopIpc';
 import { Cpu, RotateCcw, Trash2 } from 'lucide-react';
 import DesktopDrivers from '../DesktopDrivers';
+import LocalPreviewGallery from './LocalPreviewGallery';
+import ColorTools from './ColorTools';
 import { useLanguage } from '../LanguageProvider';
 
 type Cleanup = { files: number; bytes: number; skipped: number };
@@ -61,5 +63,7 @@ export default function GraphicsSection({native}: {native: boolean}) {
       {(error || message) && <div role="status" className={`desktop-notice ${error ? 'notice-error' : ''}`}>{error || message}</div>}
     </section>
     <DesktopDrivers native={native}/>
+    <ColorTools />
+    <LocalPreviewGallery />
   </div>;
 }

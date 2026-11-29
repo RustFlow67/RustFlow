@@ -13,3 +13,13 @@ playwright-report/
 
 /.desktop-build/
 /desktop-java/target/
+
+/dist-electron/
+/release-electron/
+/assets/sidecars/.publish/
+/assets/sidecars/*.exe
+/electron/sidecar/publish/*
+!/electron/sidecar/publish/.gitkeep
+/assets/bin/*.exe
+/assets/previews/*.mp4
+/assets/previews/*.webm

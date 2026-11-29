@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self';">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;pointer-events:none}.stage{position:fixed;inset:0;display:grid;place-items:center}.sight{position:relative;width:var(--box);height:var(--box);opacity:var(--opacity)}.part{position:absolute;background:var(--color);border-radius:1px;box-shadow:0 0 1px #000}.top,.bottom{width:var(--thickness);height:calc((var(--size) - var(--gap))/2);left:50%;transform:translateX(-50%)}.top{bottom:calc(50% + var(--gap)/2)}.bottom{top:calc(50% + var(--gap)/2)}.left,.right{height:var(--thickness);width:calc((var(--size) - var(--gap))/2);top:50%;transform:translateY(-50%)}.left{right:calc(50% + var(--gap)/2)}.right{left:calc(50% + var(--gap)/2)}.dot{position:absolute;width:var(--thickness);height:var(--thickness);border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--color)}.circle{position:absolute;inset:0;border:var(--thickness) solid var(--color);border-radius:50%}.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="stage"><div id="sight" class="sight hidden" aria-hidden="true"><i class="part top"></i><i class="part bottom"></i><i class="part left"></i><i class="part right"></i><i class="dot"></i><i class="circle"></i></div></div>
+<script src="overlay.js"></script>
+</body>
+</html>

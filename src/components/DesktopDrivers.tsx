@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { desktopInvoke as invoke } from '@/services/desktopIpc';
 import { useLanguage } from './LanguageProvider';
 
 type Video={name:string;version:string|null;vendor:string};
