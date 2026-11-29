@@ -5,7 +5,7 @@ using NvAPIWrapper;
 using NvAPIWrapper.Display;
 using NvDisplay = NvAPIWrapper.Display.Display;
 
-record SensorRow(string hardware, string label, double value, string type);
+record SensorRow(string Hardware, string Label, double Value, string Type);
 record SensorReport(
     IReadOnlyList<SensorRow> temperatures,
     IReadOnlyList<SensorRow> loads,
@@ -100,10 +100,10 @@ static class Program
         var temperatures = rows.Where(x => x.Type == "Temperature").ToArray();
         var loads = rows.Where(x => x.Type == "Load").ToArray();
         var clocks = rows.Where(x => x.Type == "Clock").ToArray();
-        var cpuLoad = loads.Where(x => IsCpu(x.hardware)).OrderByDescending(x => IsTotalLoad(x.label)).Select(x => (double?)x.value).FirstOrDefault();
-        var gpuLoad = loads.Where(x => IsGpu(x.hardware)).OrderByDescending(x => IsTotalLoad(x.label)).Select(x => (double?)x.value).FirstOrDefault();
-        var cpuTemp = temperatures.Where(x => IsCpu(x.hardware) || IsCpu(x.label)).OrderByDescending(x => IsPackageTemperature(x.label)).Select(x => (double?)x.value).FirstOrDefault();
-        var gpuTemp = temperatures.Where(x => IsGpu(x.hardware) || IsGpu(x.label)).Select(x => (double?)x.value).FirstOrDefault();
+        var cpuLoad = loads.Where(x => IsCpu(x.Hardware)).OrderByDescending(x => IsTotalLoad(x.Label)).Select(x => (double?)x.Value).FirstOrDefault();
+        var gpuLoad = loads.Where(x => IsGpu(x.Hardware)).OrderByDescending(x => IsTotalLoad(x.Label)).Select(x => (double?)x.Value).FirstOrDefault();
+        var cpuTemp = temperatures.Where(x => IsCpu(x.Hardware) || IsCpu(x.Label)).OrderByDescending(x => IsPackageTemperature(x.Label)).Select(x => (double?)x.Value).FirstOrDefault();
+        var gpuTemp = temperatures.Where(x => IsGpu(x.Hardware) || IsGpu(x.Label)).Select(x => (double?)x.Value).FirstOrDefault();
         var memory = ReadMemory();
         return new SensorReport(temperatures, loads, clocks, cpuLoad, gpuLoad, cpuTemp, gpuTemp,
             memory.Total, memory.Used, memory.Available);
@@ -271,7 +271,7 @@ static class Program
                         {
                             var info = Marshal.PtrToStructure<Adl.DisplayInfo>(IntPtr.Add(displayPtr, j * displaySize));
                             const int connectedAndMapped = 0x1 | 0x2;
-                            if ((info.DisplayInfoValue & connectedAndMapped) != connectedAndMapped) continue;
+                            if ((info.InfoValue & connectedAndMapped) != connectedAndMapped) continue;
                             var current = 0; var defaultValue = 0; var minimum = 0; var maximum = 0; var step = 0;
                             if (Adl.DisplayColorGet(adapter.AdapterIndex, info.DisplayControllerIndex, Adl.DisplayColorSaturation,
                                     ref current, ref defaultValue, ref minimum, ref maximum, ref step) != 0 || maximum <= minimum) continue;
