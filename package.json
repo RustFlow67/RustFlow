@@ -1,6 +1,7 @@
 {
-  "name": "nextjs-postgresql-template",
+  "name": "shift-desktop",
   "private": true,
+  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "next dev --webpack",
     "build": "next build --webpack",
@@ -11,7 +12,23 @@
     "test:ui": "playwright test tests/showcase.spec.ts",
     "test:legacy": "playwright test --config playwright.legacy.config.ts",
     "tauri": "tauri",
-    "build:desktop": "node scripts/build-desktop.mjs"
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "build:electron": "node scripts/build-electron.mjs",
+    "electron:dev": "node scripts/build-electron.mjs && electron .",
+    "dist:electron:win": "npm run build:electron:sidecar && node scripts/build-electron.mjs --win",
+    "build:electron:sidecar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-electron-sidecar.ps1"
+  },
+  "build": {
+    "appId": "com.rustflow.shift",
+    "productName": "SHIFT",
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -32,6 +49,7 @@
     "pg": "8.20.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
+    "systeminformation": "^5.33.30",
     "tailwind-merge": "^3.7.1",
     "three": "^0.187.0"
   },
@@ -45,6 +63,8 @@
     "@types/react-dom": "19.2.3",
     "@types/three": "^0.187.0",
     "drizzle-kit": "0.31.10",
+    "electron": "^41.10.7",
+    "electron-builder": "^26.18.0",
     "eslint": "9.39.4",
     "eslint-config-next": "16.4.6",
     "postcss": "8.5.23",

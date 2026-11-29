@@ -119,6 +119,12 @@ export type OsProfile = {
 
 /** Узкий контракт взаимодействия фронтенда с нативным Rust-бэкендом. */
 export interface SystemBridge {
+  /** Host marker used by the native desktop shell gate; absent in web/Tauri. */
+  host?: "electron" | "tauri";
+  /** Narrow Electron IPC surface implemented by the isolated preload. */
+  invokeNative?<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
+  onNativeEvent?<T = unknown>(name: string, callback: (payload: T) => void): () => void;
+  windowControl?(action: "minimize" | "toggleMaximize" | "close"): Promise<void>;
   findRustDirectory(): Promise<SystemResult<string>>;
   backupClientCfg(): Promise<SystemResult<{ backupId: string }>>;
   readHardware(): Promise<SystemResult<HardwareProfile>>;

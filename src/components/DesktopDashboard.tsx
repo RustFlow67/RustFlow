@@ -1,8 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { desktopInvoke as invoke, desktopListen as listen, desktopWindowControl, isNativeDesktop } from '@/services/desktopIpc';
 import { Activity, BarChart3, Gauge, Minus, Network, Settings, Square, X, Zap } from 'lucide-react';
 import { useLanguage } from './LanguageProvider';
 import DesktopWallpaper from './DesktopWallpaper';
@@ -25,6 +23,7 @@ export default function DesktopDashboard() {
   const {language, setLanguage} = useLanguage();
   const t = (ru: string, en: string) => language === 'en' ? en : ru;
   const [native, setNative] = useState<boolean | null>(null);
+  const [electronHost, setElectronHost] = useState(false);
   const [visible, setVisible] = useState(false);
   const [rustRunning, setRustRunning] = useState<boolean | null>(null);
   // Safe, explicit defaults. User changes any combination before pressing One Click.
@@ -56,15 +55,16 @@ export default function DesktopDashboard() {
   const [backups, setBackups] = useState<Backup[]>([]);
 
   useEffect(() => {
-    const host = isTauri(); let alive = true; let sequence = 0;
+    const host = isNativeDesktop(); let alive = true; let sequence = 0;
     const sync = () => {
       const current = ++sequence;
       if (!host || document.hidden || !document.hasFocus()) { setVisible(false); return; }
-      void getCurrentWindow().isMinimized().then(minimized => {
+      if (window.rustflowSystem?.host === 'electron') { setVisible(true); return; }
+      void import('@tauri-apps/api/window').then(({getCurrentWindow}) => getCurrentWindow().isMinimized()).then(minimized => {
         if (alive && sequence === current) setVisible(!document.hidden && document.hasFocus() && !minimized);
       }).catch(e => { if (alive && sequence === current) { setVisible(false); setNotice(String(e)); } });
     };
-    queueMicrotask(() => { if (alive) { setNative(host); sync(); } });
+    queueMicrotask(() => { if (alive) { setNative(host); setElectronHost(window.rustflowSystem?.host === 'electron'); sync(); } });
     document.addEventListener('visibilitychange', sync); window.addEventListener('focus', sync);
     window.addEventListener('blur', sync); window.addEventListener('resize', sync);
     return () => { alive = false; document.removeEventListener('visibilitychange', sync); window.removeEventListener('focus', sync); window.removeEventListener('blur', sync); window.removeEventListener('resize', sync); };
@@ -142,7 +142,7 @@ export default function DesktopDashboard() {
     profile:['Профиль Rust','Rust profile'], cleanup:['Очистка файлов','File cleanup'], verify:['Проверка и отчёт','Verification and report'],
     done:['Все шаги завершены','All steps complete'], error:['Операция прервана','Operation interrupted'],
   };
-  const windowAction = (name:'minimize'|'toggleMaximize'|'close') => void getCurrentWindow()[name]().catch(e => setNotice(String(e)));
+  const windowAction = (name:'minimize'|'toggleMaximize'|'close') => void desktopWindowControl(name).catch(e => setNotice(String(e)));
   const restore = async (id:string) => {
     if (!window.confirm(t('Восстановить эту копию? Текущие настройки будут заменены.', 'Restore this backup? Current settings will be replaced.'))) return;
     try { const report = await invoke<{message:string}>('desktop_restore_backup', {id}); setNotice(report.message); await refresh(); }
@@ -157,7 +157,7 @@ export default function DesktopDashboard() {
   const title = titles[section][language === 'en' ? 1 : 0];
   const nav = (id:Section, icon:ReactNode, ru:string, en:string) => <button key={id} aria-current={section===id?'page':undefined} onClick={()=>setSection(id)}>{icon}<span>{t(ru,en)}</span></button>;
   const hasFailed = results?.some(row=>!row.success) ?? false;
-  return <div className="desktop-shell">
+  return <div className="desktop-shell" data-electron-host={electronHost ? 'true' : undefined}>
     <DesktopWallpaper active={visible && rustRunning===false} onError={setWallpaperError}/>
     <header className="desktop-topbar"><div className="desktop-mark"><i>{'//'}</i>SHIFT<span>.</span></div><div className="desktop-drag" data-tauri-drag-region/><div className="desktop-window-actions"><button aria-label={t('Свернуть окно','Minimize window')} onClick={()=>windowAction('minimize')}><Minus size={16}/></button><button aria-label={t('Развернуть окно','Maximize window')} onClick={()=>windowAction('toggleMaximize')}><Square size={13}/></button><button className="desktop-close" aria-label={t('Закрыть окно','Close window')} onClick={()=>windowAction('close')}><X size={17}/></button></div></header>
     <aside className="desktop-sidebar"><p className="desktop-nav-label">WORKSPACE / 01</p><nav>

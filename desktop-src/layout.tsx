@@ -14,6 +14,7 @@ import './island.css';
 import './shift.css';
 import './cinema.css';
 import './desktop.css';
+import './electron.css';
 
 const index={presets:HARDWARE_PRESETS.map(({title,slug,cpuId,gpuId,ramGb,resolution})=>({title,slug,cpuId,gpuId,ramGb,resolution})),steps:TWEAKS_LITE.map(({slug,riskLevel,evidence,excludeFromPack,windowsVersion})=>({slug,riskLevel,evidence,excludeFromPack,windowsVersion}))};
 export default function DesktopLayout({children}:{children:ReactNode}) {
