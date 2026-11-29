@@ -1,6 +1,9 @@
 name: Desktop dev native smoke
 
 on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/desktop-dev-smoke.yml']
   workflow_dispatch:
 
 permissions:
