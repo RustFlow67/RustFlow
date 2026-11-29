@@ -24,7 +24,7 @@ pub struct DnsChangeReport {
     pub backup_id: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DnsSnapshot {
     interface_index: u32,
