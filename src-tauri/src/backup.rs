@@ -25,10 +25,7 @@ pub fn desktop_restore_backup(id: String) -> Result<RestoreReport, String> {
     let manager=manager_for(&id)?;
     let manifest=manager.load_manifest(&id)?;
     let system=manifest.power_plan_backup.is_some() || !manifest.registry_backups.is_empty();
-    if system && (manifest.label != "desktop-optimization" || manifest.registry_backups.iter().any(|snap| {
-        snap.hive != crate::backup_manager::RegistryHive::Hkcu || !snap.subkey.eq_ignore_ascii_case(r"Software\Microsoft\GameBar") ||
-        !(snap.value_name.eq_ignore_ascii_case("AutoGameModeEnabled") || snap.value_name.eq_ignore_ascii_case("AllowAutoGameMode"))
-    })) { return Err("Этот снимок содержит неподдерживаемые системные изменения.".into()); }
+    if system { return Err("Откат системных параметров требует отдельного повышенного helper; автоматический откат пока не выполняется. Снимок сохранён.".into()); }
     manager.restore_backup(Some(&id))
 }
 #[tauri::command]

@@ -313,6 +313,7 @@ pub fn run() {
     if let Err(error) = tauri::Builder::default()
         .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None }))
         .manage(Mutex::new(system::Monitor::new()))
+        .manage(system::PingState(std::sync::Arc::new(Mutex::new(system::PingHistory::default()))))
         .manage(optimization::OperationLock(std::sync::Arc::new(Mutex::new(()))))
         .setup(|app| {
             use tauri::Emitter;
@@ -332,35 +333,19 @@ pub fn run() {
             system::desktop_ping,
             config::desktop_read_config,
             config::desktop_profile,
-            config::desktop_apply_config,
             backup::desktop_list_backups,
             backup::desktop_create_backup,
             backup::desktop_restore_backup,
             backup::desktop_delete_backup,
-            cleaner::desktop_scan_cleanup,
-            cleaner::desktop_clean_logs,
-            cleaner::desktop_scan_caches,
-            cleaner::desktop_clean_caches,
-            optimization::desktop_optimize,
             optimization::desktop_run_plan,
-            optimization::desktop_flush_dns,
             drivers::desktop_video_drivers,
-            drivers::desktop_launch_driver,
             read_windows_info,
             read_telemetry,
             find_rust_directory,
             locate_steam_rust,
-            backup_client_cfg,
-            apply_client_cfg,
-            write_client_cfg,
-            restore_client_cfg,
-            execute_tweak_plan,
-            rollback_changes,
             list_backups,
             open_official_support,
-            run_driver_action,
             find_driver_installers,
-            save_tweak_pack,
         ])
         .run(tauri::generate_context!()) {
         eprintln!("Не удалось запустить SHIFT: {error}");

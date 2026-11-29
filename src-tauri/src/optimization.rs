@@ -118,10 +118,7 @@ fn plan_run(app:&tauri::AppHandle,options:PlanOptions) -> Result<PlanResult,Stri
     plan_event(app,"backup",1);
     if options.windows {
         plan_event(app,"windows",16);
-        match execute(app,Options { power:true,game_mode:true,profile:None }) {
-            Ok(result)=>entries.push(PlanEntry{stage:"Windows".into(),success:true,message:result.message,backup_id:Some(result.backup_id),skipped:result.skipped}),
-            Err(error)=>entries.push(PlanEntry{stage:"Windows".into(),success:false,message:error,backup_id:None,skipped:Vec::new()}),
-        }
+        entries.push(PlanEntry { stage:"Windows".into(),success:false,message:"Настройки Windows не изменены: отдельный повышенный helper с проверкой операций ещё не реализован.".into(),backup_id:None,skipped:Vec::new() });
     }
     if options.gpu {
         plan_event(app,"gpu",48);
@@ -129,10 +126,8 @@ fn plan_run(app:&tauri::AppHandle,options:PlanOptions) -> Result<PlanResult,Stri
     }
     if let Some(profile)=options.profile {
         plan_event(app,"profile",62);
-        match execute(app,Options { power:false,game_mode:false,profile:Some(profile) }) {
-            Ok(result)=>entries.push(PlanEntry{stage:"Rust".into(),success:true,message:result.message,backup_id:Some(result.backup_id),skipped:result.skipped}),
-            Err(error)=>entries.push(PlanEntry{stage:"Rust".into(),success:false,message:error,backup_id:None,skipped:Vec::new()}),
-        }
+        let skipped=config::desktop_profile(profile)?.into_iter().map(|item| item.key).collect();
+        entries.push(PlanEntry{stage:"Rust".into(),success:false,message:"Профиль не записан: ни один ключ не проверен на установленном buildid Rust.".into(),backup_id:None,skipped});
     }
     if options.network_cleanup {
         plan_event(app,"cleanup",83);

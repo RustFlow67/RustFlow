@@ -28,6 +28,18 @@ const { setTimeout: delay } = require('node:timers/promises');
     await page.getByRole('button', { name: 'ТВИКНУТЬ ПК' }).click();
     await page.getByRole('status').getByText('Выберите хотя бы один пункт.').waitFor();
     await page.getByRole('checkbox', { name: 'Профиль Rust' }).check();
+    const safety = await page.evaluate(async () => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const blocked = [];
+      for (const cmd of ['desktop_apply_config', 'desktop_optimize', 'execute_tweak_plan', 'desktop_flush_dns']) {
+        try { await invoke(cmd, {}); blocked.push(false); } catch { blocked.push(true); }
+      }
+      const plan = await invoke('desktop_run_plan', { options: { windows: true, gpu: false, networkCleanup: false, profile: 'potato' } });
+      return { blocked, plan };
+    });
+    if (!safety.blocked.every(Boolean) || safety.plan.entries.some(entry => entry.success || entry.backupId)) throw new Error('Safety gate failed');
+    if (!safety.plan.entries.find(entry => entry.stage === 'Rust')?.skipped.length) throw new Error('Unverified profile keys were not reported');
+    await page.getByText('ICMP / 1.1.1.1').waitFor();
     if (await page.getByText('WebGL недоступен', { exact: false }).count()) throw new Error('WebGL scene failed to initialize');
     await page.screenshot({ path: 'desktop-native-smoke.png' });
     console.log('Native WebView loaded the SHIFT shell, Tauri IPC and three navigation items.');
