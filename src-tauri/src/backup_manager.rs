@@ -150,8 +150,19 @@ impl BackupManager {
             .map_err(|e| format!("Не удалось создать папку резервных копий: {e}"))?;
 
         let now = unix_seconds_now();
-        let seq = BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let backup_id = format!("{}-{:03}", format_timestamp_utc(now), seq % 1000);
+        let stamp = format_timestamp_utc(now);
+        let backup_prefix = format!("backup_{}-{}-{}_{}-{}-{}", &stamp[0..4], &stamp[4..6], &stamp[6..8], &stamp[9..11], &stamp[11..13], &stamp[13..15]);
+        let mut selected = None;
+        for _ in 0..1000 {
+            let seq = BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let id = if seq == 1 { backup_prefix.clone() } else { format!("{backup_prefix}_{seq:03}") };
+            match fs::create_dir(self.base_dir.join(&id)) {
+                Ok(()) => { selected = Some(id); break; }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("Не удалось создать резервную копию: {e}")),
+            }
+        }
+        let backup_id = selected.ok_or("Не удалось выделить имя резервной копии.")?;
         let session_dir = self.base_dir.join(&backup_id);
 
         fs::create_dir_all(session_dir.join("cfg"))
@@ -436,7 +447,7 @@ fn default_backup_root() -> Result<PathBuf, String> {
     if let Some(appdata) = std::env::var_os("APPDATA") {
         let p = PathBuf::from(appdata);
         if !p.as_os_str().is_empty() {
-            return Ok(p.join("RustFlow").join("backups"));
+            return Ok(p.join("SHIFT").join("backups"));
         }
     }
     if let Some(home) = std::env::var_os("HOME") {

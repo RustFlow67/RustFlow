@@ -449,6 +449,13 @@ impl RegistryCommand {
     ) -> Option<Self> {
         let win11 = windows_version == Some("11");
         let (title, ops): (&str, Vec<RegistryWriteOp>) = match slug {
+            "desktop-game-mode" => (
+                "Игровой режим Windows",
+                vec![RegistryWriteOp { hive: RegistryHive::Hkcu, subkey: r"Software\Microsoft\GameBar".into(),
+                    value_name: "AutoGameModeEnabled".into(), desired: RegistryDesiredValue::Dword(1), requires_reboot: false },
+                    RegistryWriteOp { hive: RegistryHive::Hkcu, subkey: r"Software\Microsoft\GameBar".into(),
+                    value_name: "AllowAutoGameMode".into(), desired: RegistryDesiredValue::Dword(1), requires_reboot: false }],
+            ),
             "game-mode-dvr" => (
                 "Игровой режим включён, Game DVR и Game Bar отключены",
                 vec![
@@ -852,6 +859,7 @@ fn apply_registry_operations(operations: &[RegistryWriteOp]) -> Result<usize, St
 pub fn official_support_url(vendor_key: &str) -> Result<&'static str, String> {
     match vendor_key.trim().to_ascii_lowercase().as_str() {
         "ddu" => Ok("https://www.wagnardsoft.com/display-driver-uninstaller-ddu"),
+        "amd-cleanup" => Ok("https://www.amd.com/en/resources/support-articles/faqs/GPU-601.html"),
         "nvcleanstall" => Ok("https://www.techpowerup.com/download/techpowerup-nvcleanstall/"),
         "nvidia" => Ok("https://www.nvidia.com/en-us/drivers/"),
         "radeon" | "amd" => Ok("https://www.amd.com/en/support/download/drivers.html"),
@@ -1367,22 +1375,15 @@ impl TweakCommand for RestorePointCommand {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+            let unique = format!("{} {}", self.description, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis());
             let output = std::process::Command::new("powershell.exe")
-                .env("RUSTFLOW_RP_DESC", &self.description)
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "$p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-Command',\"Checkpoint-Computer -Description '$($env:RUSTFLOW_RP_DESC)' -RestorePointType MODIFY_SETTINGS\") -Verb RunAs -Wait -WindowStyle Hidden -PassThru; exit $p.ExitCode",
-                ])
+                .env("RUSTFLOW_RP_DESC", &unique)
+                .args(["-NoProfile", "-NonInteractive", "-Command",
+                    r#"$script = '$ErrorActionPreference = "Stop"; try { Checkpoint-Computer -Description $env:RUSTFLOW_RP_DESC -RestorePointType MODIFY_SETTINGS -ErrorAction Stop; $point = Get-ComputerRestorePoint -ErrorAction Stop | Where-Object { $_.Description -eq $env:RUSTFLOW_RP_DESC }; if (-not $point) { exit 2 }; exit 0 } catch { exit 1 }'; $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script)); try { $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -Verb RunAs -Wait -WindowStyle Hidden -PassThru -ErrorAction Stop; exit $p.ExitCode } catch { exit 1 }"#])
                 .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .map_err(|e| format!("Не удалось запустить создание точки восстановления: {e}"))?;
-
+                .output().map_err(|e| format!("Не удалось запустить создание точки восстановления: {e}"))?;
             if !output.status.success() {
-                return Err(
-                    "Не удалось создать точку восстановления (UAC отменён или Защита системы отключена на диске C:).".into(),
-                );
+                return Err("Точка восстановления не подтверждена: проверьте UAC, защиту системы и ограничение Windows на одну точку в сутки. Изменения не выполнены.".into());
             }
 
             Ok(CommandOutcome {
@@ -1623,11 +1624,9 @@ impl CommandExecutor {
                     for &done_idx in applied_indices.iter().rev() {
                         let _ = commands[done_idx].rollback();
                     }
-                    let _ = self.backup_manager.restore_backup(Some(backup_id));
-                    return Err(format!(
-                        "Ошибка на шаге «{}»: {err}. Предыдущие изменения автоматически откачены.",
-                        cmd.title()
-                    ));
+                    let rollback = self.backup_manager.restore_backup(Some(backup_id));
+                    let detail = match rollback { Ok(_) => "Предыдущие изменения автоматически откачены.".to_string(), Err(e) => format!("Откат не завершён: {e}. Снимок: {backup_id}.") };
+                    return Err(format!("Ошибка на шаге «{}»: {err}. {detail}", cmd.title()));
                 }
             }
         }

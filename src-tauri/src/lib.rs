@@ -8,6 +8,8 @@ pub mod backup;
 pub mod cleaner;
 pub mod config;
 pub mod system;
+pub mod optimization;
+pub mod drivers;
 pub mod backup_manager;
 pub mod command_executor;
 pub mod hardware_info;
@@ -311,6 +313,7 @@ pub fn run() {
     if let Err(error) = tauri::Builder::default()
         .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None }))
         .manage(Mutex::new(system::Monitor::new()))
+        .manage(optimization::OperationLock(std::sync::Arc::new(Mutex::new(()))))
         .invoke_handler(tauri::generate_handler![
             system::desktop_hardware,
             system::desktop_find_rust,
@@ -323,8 +326,15 @@ pub fn run() {
             backup::desktop_list_backups,
             backup::desktop_create_backup,
             backup::desktop_restore_backup,
+            backup::desktop_delete_backup,
             cleaner::desktop_scan_cleanup,
             cleaner::desktop_clean_logs,
+            cleaner::desktop_scan_caches,
+            cleaner::desktop_clean_caches,
+            optimization::desktop_optimize,
+            optimization::desktop_flush_dns,
+            drivers::desktop_video_drivers,
+            drivers::desktop_launch_driver,
             read_windows_info,
             read_telemetry,
             find_rust_directory,
