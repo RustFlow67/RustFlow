@@ -3,7 +3,7 @@ name: Desktop dev native smoke
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/desktop-dev-smoke.yml']
+    paths: ['.github/workflows/desktop-dev-smoke.yml', 'scripts/desktop-native-smoke.cjs']
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:RUNNER_TEMP 'shift-dev-out.txt'
           $err = Join-Path $env:RUNNER_TEMP 'shift-dev-err.txt'
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
           $runner = Start-Process -FilePath 'npm.cmd' -ArgumentList @('run','tauri','dev') -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
           $deadline = (Get-Date).AddMinutes(12)
           $found = $false
@@ -44,8 +45,18 @@ jobs:
             Get-Content $out -ErrorAction SilentlyContinue
             Get-Content $err -ErrorAction SilentlyContinue
             if (-not $found) { throw 'Tauri dev did not produce a native window before timeout or exited early.' }
-            Write-Host 'Native Tauri window detected. Interactive behavior still requires a real Windows desktop.'
+            node scripts/desktop-native-smoke.cjs
+            if ($LASTEXITCODE -ne 0) { throw 'Native WebView smoke check failed.' }
+            Write-Host 'Interactive behavior still requires a real Windows desktop.'
           } finally {
             Get-Process -Name rustflow -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             if (-not $runner.HasExited) { Stop-Process -Id $runner.Id -Force -ErrorAction SilentlyContinue }
           }
+      - name: Upload native window screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-native-smoke
+          path: desktop-native-smoke.png
+          if-no-files-found: error
+          retention-days: 7
