@@ -124,6 +124,18 @@ fn collect_cleanup(home: &std::path::Path, now: SystemTime) -> (Vec<(PathBuf,u64
     match candidate_at(home.to_path_buf(),now) { Ok(Some(file))=>out.push(file),Ok(None)=>{},Err(_)=>skipped+=1 }
     (out,skipped)
 }
+fn safe_parents(home: &std::path::Path, path: &std::path::Path) -> bool {
+    let relative=match path.strip_prefix(home) { Ok(relative)=>relative,Err(_)=>return false };
+    let mut current=home.to_path_buf();
+    if !safe_metadata(&current).ok().flatten().is_some_and(|m|m.is_dir()) { return false; }
+    let Some(parent)=relative.parent() else { return false; };
+    for component in parent.components() {
+        if !matches!(component,std::path::Component::Normal(_)) { return false; }
+        current.push(component.as_os_str());
+        if !safe_metadata(&current).ok().flatten().is_some_and(|m|m.is_dir()) { return false; }
+    }
+    true
+}
 fn cleanup_all(delete:bool) -> Result<CleanupSummary,String> {
     if delete && steam_locator::is_rust_running() { return Err("Закройте Rust перед очисткой.".into()); }
     let home=PathBuf::from(std::env::var_os("USERPROFILE").ok_or("Папка пользователя недоступна.")?);
@@ -132,7 +144,7 @@ fn cleanup_all(delete:bool) -> Result<CleanupSummary,String> {
     for (path,size) in files {
         if delete {
             // Recheck file type and age immediately before unlinking. Locks and access failures are reported.
-            let eligible=safe_metadata(&path).ok().flatten().is_some_and(|m|m.is_file() && m.modified().ok().and_then(|t|SystemTime::now().duration_since(t).ok()).is_some_and(|age|age>=Duration::from_secs(7*24*60*60)));
+            let eligible=safe_parents(&home,&path) && safe_metadata(&path).ok().flatten().is_some_and(|m|m.is_file() && m.modified().ok().and_then(|t|SystemTime::now().duration_since(t).ok()).is_some_and(|age|age>=Duration::from_secs(7*24*60*60)));
             if !eligible || fs::remove_file(&path).is_err() { skipped+=1;continue; }
         }
         report.files+=1;report.bytes+=size;

@@ -32,15 +32,13 @@ fn execute(app:&tauri::AppHandle, options:Options) -> Result<ResultReport,String
             manager.snapshot_cfg_file(&id,Path::new(&install.client_cfg_path))?;
             manager.snapshot_cfg_file(&id,Path::new(&install.keys_cfg_path))?;
         }
-        report(app,"power",16);
-        if options.power { activate_high_performance(&manager,&id)?; }
-        report(app,"game",40);
+        if options.power { report(app,"power",16); activate_high_performance(&manager,&id)?; }
         if options.game_mode {
+            report(app,"game",40);
             let cmd=RegistryCommand::from_tweak_slug("desktop-game-mode",None,id.clone(),Arc::clone(&manager)).ok_or("Не удалось подготовить Game Mode")?;
             cmd.apply()?;
         }
-        report(app,"profile",70);
-        if let Some(entries)=entries { ClientCfgCommand::new_desktop(entries,id.clone(),Arc::clone(&manager))?.apply()?; }
+        if let Some(entries)=entries { report(app,"profile",70); ClientCfgCommand::new_desktop(entries,id.clone(),Arc::clone(&manager))?.apply()?; }
         report(app,"verify",91);
         manager.load_manifest(&id)?;
         Ok(())
