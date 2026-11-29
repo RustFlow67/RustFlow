@@ -1,0 +1,48 @@
+name: Desktop dev native smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tauri-dev:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - name: Launch native Tauri dev window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'shift-dev-out.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'shift-dev-err.txt'
+          $runner = Start-Process -FilePath 'npm.cmd' -ArgumentList @('run','tauri','dev') -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          $deadline = (Get-Date).AddMinutes(12)
+          $found = $false
+          try {
+            while ((Get-Date) -lt $deadline) {
+              $runner.Refresh()
+              if ($runner.HasExited) { break }
+              $window = Get-Process -Name rustflow -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+              if ($window) { $found = $true; break }
+              Start-Sleep -Seconds 5
+            }
+            Get-Content $out -ErrorAction SilentlyContinue
+            Get-Content $err -ErrorAction SilentlyContinue
+            if (-not $found) { throw 'Tauri dev did not produce a native window before timeout or exited early.' }
+            Write-Host 'Native Tauri window detected. Interactive behavior still requires a real Windows desktop.'
+          } finally {
+            Get-Process -Name rustflow -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if (-not $runner.HasExited) { Stop-Process -Id $runner.Id -Force -ErrorAction SilentlyContinue }
+          }
