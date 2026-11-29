@@ -314,6 +314,16 @@ pub fn run() {
         .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None }))
         .manage(Mutex::new(system::Monitor::new()))
         .manage(optimization::OperationLock(std::sync::Arc::new(Mutex::new(()))))
+        .setup(|app| {
+            use tauri::Emitter;
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                let status = system::game_status();
+                let _ = handle.emit("desktop-rust-status", status);
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             system::desktop_hardware,
             system::desktop_find_rust,

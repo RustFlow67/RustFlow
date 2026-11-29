@@ -8,7 +8,22 @@ pub fn desktop_hardware() -> Result<WindowsHardwareInfo, String> { read_windows_
 pub fn desktop_find_rust() -> Result<RustInstallPaths, String> { steam_locator::locate_rust_installation(None) }
 
 #[tauri::command]
-pub fn desktop_game_running() -> Result<bool, String> { Ok(steam_locator::is_rust_running()) }
+pub fn desktop_game_running() -> Result<bool, String> {
+    let mut system = sysinfo::System::new();
+    system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    if system.processes().is_empty() { return Err("Не удалось получить список процессов Windows; фон приостановлен.".into()); }
+    Ok(system.processes().values().any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("RustClient.exe")))
+}
+
+#[derive(Clone,serde::Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct GameStatus { pub running: Option<bool>, pub error: Option<String> }
+pub fn game_status() -> GameStatus {
+    match desktop_game_running() {
+        Ok(running) => GameStatus { running: Some(running), error: None },
+        Err(error) => GameStatus { running: None, error: Some(error) },
+    }
+}
 
 use serde::Serialize;
 use std::{sync::Mutex, time::Instant};
