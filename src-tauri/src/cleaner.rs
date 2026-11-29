@@ -136,7 +136,7 @@ fn safe_parents(home: &std::path::Path, path: &std::path::Path) -> bool {
     }
     true
 }
-fn cleanup_all(delete:bool) -> Result<CleanupSummary,String> {
+pub(crate) fn cleanup_all(delete:bool) -> Result<CleanupSummary,String> {
     if delete && steam_locator::is_rust_running() { return Err("Закройте Rust перед очисткой.".into()); }
     let home=PathBuf::from(std::env::var_os("USERPROFILE").ok_or("Папка пользователя недоступна.")?);
     let (files,mut skipped)=collect_cleanup(&home,SystemTime::now());

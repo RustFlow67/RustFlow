@@ -456,6 +456,11 @@ impl RegistryCommand {
                     RegistryWriteOp { hive: RegistryHive::Hkcu, subkey: r"Software\Microsoft\GameBar".into(),
                     value_name: "AllowAutoGameMode".into(), desired: RegistryDesiredValue::Dword(1), requires_reboot: false }],
             ),
+            "desktop-telemetry-off" => (
+                "Отключение телеметрии Windows (AllowTelemetry = 0)",
+                vec![RegistryWriteOp { hive: RegistryHive::Hklm, subkey: r"SOFTWARE\Policies\Microsoft\Windows\DataCollection".into(),
+                    value_name: "AllowTelemetry".into(), desired: RegistryDesiredValue::Dword(0), requires_reboot: false }],
+            ),
             "game-mode-dvr" => (
                 "Игровой режим включён, Game DVR и Game Bar отключены",
                 vec![
@@ -510,6 +515,16 @@ impl RegistryCommand {
                     subkey: r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers".into(),
                     value_name: "HwSchMode".into(),
                     desired: RegistryDesiredValue::Dword(2),
+                    requires_reboot: true,
+                }],
+            ),
+            "hags-off" => (
+                "Отключение аппаратного планирования GPU (HAGS)",
+                vec![RegistryWriteOp {
+                    hive: RegistryHive::Hklm,
+                    subkey: r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers".into(),
+                    value_name: "HwSchMode".into(),
+                    desired: RegistryDesiredValue::Dword(1),
                     requires_reboot: true,
                 }],
             ),

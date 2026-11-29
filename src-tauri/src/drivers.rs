@@ -1,6 +1,7 @@
 //! Driver information and explicit, user-supervised vendor installer launch.
-use crate::command_executor::{DriverActionCommand,RestorePointCommand,TweakCommand};
+use crate::command_executor::{CommandOutcome,DriverActionCommand,RegistryCommand,RestorePointCommand,TweakCommand};
 use serde::Serialize;
+use std::sync::Arc;
 
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
@@ -36,4 +37,37 @@ pub async fn desktop_launch_driver(path:String, vendor:String) -> Result<String,
         }
         #[cfg(not(windows))] { let _=(path,vendor);Err("Доступно только в Windows.".into()) }
     }).await.map_err(|e|e.to_string())?
+}
+
+/// Читает текущее состояние аппаратного планирования GPU (HAGS): `Some(true)` — включено,
+/// `Some(false)` — выключено, `None` — параметр отсутствует или не распознан.
+#[tauri::command]
+pub fn desktop_hags_state() -> Result<Option<bool>,String> {
+    #[cfg(windows)] {
+        use winreg::enums::{HKEY_LOCAL_MACHINE,KEY_READ};
+        use winreg::RegKey;
+        let key=RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers",KEY_READ)
+            .map_err(|e|format!("Не удалось открыть ветку GraphicsDrivers: {e}"))?;
+        match key.get_value::<u32,_>("HwSchMode") {
+            Ok(2)=>Ok(Some(true)),
+            Ok(1)=>Ok(Some(false)),
+            Ok(_)=>Ok(None),
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(None),
+            Err(e)=>Err(format!("Не удалось прочитать HwSchMode: {e}")),
+        }
+    }
+    #[cfg(not(windows))] { Err("Доступно только в Windows.".into()) }
+}
+
+/// Включает или отключает HAGS через `RegistryCommand` со снимком и повышением прав для HKLM.
+/// Требуется перезагрузка Windows; SHIFT не перезагружает компьютер сам.
+#[tauri::command]
+pub fn desktop_set_hags(enabled:bool) -> Result<CommandOutcome,String> {
+    let manager=Arc::new(crate::backup_manager::BackupManager::new()?);
+    let id=manager.create_session("desktop-hags")?;
+    let slug=if enabled {"hags"} else {"hags-off"};
+    let cmd=RegistryCommand::from_tweak_slug(slug,None,id,Arc::clone(&manager))
+        .ok_or("Не удалось подготовить изменение HAGS.")?;
+    cmd.apply()
 }
