@@ -45,9 +45,17 @@ jobs:
             Get-Content $out -ErrorAction SilentlyContinue
             Get-Content $err -ErrorAction SilentlyContinue
             if (-not $found) { throw 'Tauri dev did not produce a native window before timeout or exited early.' }
-            node scripts/desktop-native-smoke.cjs
-            if ($LASTEXITCODE -ne 0) { throw 'Native WebView smoke check failed.' }
+            $ErrorActionPreference = 'Continue'
+            $smokeOutput = & node scripts/desktop-native-smoke.cjs 2>&1 | Out-String
+            $smokeExit = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            Write-Host $smokeOutput
+            if ($smokeExit -ne 0) { throw "Native WebView smoke check failed: $smokeOutput" }
             Write-Host 'Interactive behavior still requires a real Windows desktop.'
+          } catch {
+            $diagnostic = $_.ToString().Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Host "::error::Native smoke: $diagnostic"
+            throw
           } finally {
             Get-Process -Name rustflow -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             if (-not $runner.HasExited) { Stop-Process -Id $runner.Id -Force -ErrorAction SilentlyContinue }
