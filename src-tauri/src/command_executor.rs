@@ -190,10 +190,18 @@ pub fn is_graphics_cfg_key(key: &str) -> bool {
 /// Keep every unrelated byte, comment and line ending. Update duplicate
 /// target keys in place, rather than deleting or reordering any lines.
 pub fn merge_cfg_content(existing: &str, updates: &[CfgKeyValue]) -> (String, usize) {
+    merge_cfg_content_with(existing, updates, is_graphics_cfg_key)
+}
+
+pub fn is_desktop_cfg_key(key: &str) -> bool {
+    is_graphics_cfg_key(key) || matches!(key, "gc.buffer" | "fps.limit" | "fps.limitinmenu" | "fps.limitinbackground")
+}
+
+fn merge_cfg_content_with(existing: &str, updates: &[CfgKeyValue], allowed: fn(&str) -> bool) -> (String, usize) {
     let mut map = BTreeMap::new();
     for item in updates {
         let key = item.key.trim().to_ascii_lowercase();
-        if !is_graphics_cfg_key(&key) || !item.value.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b)) { continue; }
+        if !allowed(&key) || !item.value.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b)) { continue; }
         map.insert(key, item.value.clone());
     }
     let mut out = String::new();
@@ -250,6 +258,7 @@ pub struct ClientCfgCommand {
     title: String,
     target: CfgTarget,
     entries: Vec<CfgKeyValue>,
+    desktop_profile: bool,
     custom_rust_dir: Option<String>,
     explicit_path: Option<PathBuf>,
     backup_id: String,
@@ -281,11 +290,22 @@ impl ClientCfgCommand {
             title,
             target,
             entries: valid,
+            desktop_profile: false,
             custom_rust_dir,
             explicit_path: None,
             backup_id,
             backup_manager,
         })
+    }
+
+    // Only the validated desktop command calls this constructor. Legacy graphics
+    // operations retain their narrower allowlist and never change GC/FPS keys.
+    pub(crate) fn new_desktop(entries: Vec<CfgKeyValue>, backup_id: String, backup_manager: Arc<BackupManager>) -> Result<Self, String> {
+        if entries.is_empty() || entries.iter().any(|entry| !is_desktop_cfg_key(&entry.key)) {
+            return Err("Недопустимые параметры профиля.".into());
+        }
+        Ok(Self { id: "desktop-cfg".into(), title: "Обновление client.cfg".into(), target: CfgTarget::Client,
+            entries, desktop_profile: true, custom_rust_dir: None, explicit_path: None, backup_id, backup_manager })
     }
 
     /// Создаёт команду из сырого текста `.cfg` (например, из калькулятора или пресетов).
@@ -371,7 +391,9 @@ impl TweakCommand for ClientCfgCommand {
                 Err(error) => return Err(format!("Не удалось создать резервную копию: {error}")),
             }
         }
-        let (merged, changed_count) = merge_cfg_content(&existing, &self.entries);
+        let (merged, changed_count) = if self.desktop_profile {
+            merge_cfg_content_with(&existing, &self.entries, is_desktop_cfg_key)
+        } else { merge_cfg_content(&existing, &self.entries) };
         write_atomic_bytes(&target_path, merged.as_bytes())?;
         self.backup_manager
             .append_applied_command(&self.backup_id, &self.id)?;
@@ -1487,6 +1509,15 @@ impl CommandExecutor {
         Ok(backup_id)
     }
 
+    pub(crate) fn apply_desktop_entries(&self, entries: Vec<CfgKeyValue>) -> Result<CommandOutcome, String> {
+        let backup_id = self.backup_manager.create_session("desktop-client-cfg")?;
+        let cmd = ClientCfgCommand::new_desktop(entries, backup_id.clone(), Arc::clone(&self.backup_manager))?;
+        match cmd.apply() {
+            Ok(outcome) => Ok(outcome),
+            Err(error) => { let _ = self.backup_manager.restore_backup(Some(&backup_id)); Err(error) }
+        }
+    }
+
     /// Применяет только обновление `client.cfg` через `ClientCfgCommand` с обязательным бэкапом.
     pub fn apply_client_cfg_only(
         &self,
@@ -1747,16 +1778,16 @@ mod tests {
     }
 
     #[test]
-    fn client_cfg_command_applies_and_rolls_back_via_backup_manager() {
+    fn client_cfg_command_applies_and_rolls_back_via_backup_manager() -> Result<(), Box<dyn std::error::Error>> {
         let base = std::env::temp_dir().join(format!("rustflow_cmd_cfg_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let cfg_path = base.join("Rust").join("cfg").join("client.cfg");
-        fs::create_dir_all(cfg_path.parent().unwrap()).unwrap();
-        fs::write(&cfg_path, b"gc.buffer \"256\"\r\ncustom.bind \"x\"\r\n").unwrap();
+        fs::create_dir_all(cfg_path.parent().ok_or("missing parent")?)?;
+        fs::write(&cfg_path, b"gc.buffer \"256\"\r\ncustom.bind \"x\"\r\n")?;
         assert!(fs::write(cfg_path.with_file_name("client.cfg.bak"), b"previous-backup").is_ok());
 
         let mgr = Arc::new(BackupManager::with_base_dir(base.join("backups")));
-        let backup_id = mgr.create_session("unit-cfg").unwrap();
+        let backup_id = mgr.create_session("unit-cfg")?;
         let cmd = ClientCfgCommand::with_explicit_path(
             cfg_path.clone(),
             vec![CfgKeyValue {
@@ -1766,29 +1797,30 @@ mod tests {
             backup_id.clone(),
             Arc::clone(&mgr),
         )
-        .unwrap();
+        ?;
 
-        let applied = cmd.apply().unwrap();
+        let applied = cmd.apply()?;
         assert!(matches!(fs::read(cfg_path.with_file_name("client.cfg.bak")), Ok(data) if data == b"previous-backup"));
         assert_eq!(applied.changed_count, 1);
-        let after = fs::read_to_string(&cfg_path).unwrap();
+        let after = fs::read_to_string(&cfg_path)?;
         assert!(after.contains("graphics.drawdistance \"1200\""));
         assert!(after.contains("custom.bind \"x\""));
 
-        cmd.rollback().unwrap();
-        let restored = fs::read_to_string(&cfg_path).unwrap();
+        cmd.rollback()?;
+        let restored = fs::read_to_string(&cfg_path)?;
         assert_eq!(restored, "gc.buffer \"256\"\r\ncustom.bind \"x\"\r\n");
 
         let _ = fs::remove_dir_all(&base);
+        Ok(())
     }
 
     #[test]
-    fn executor_rolls_back_prior_commands_on_mid_batch_failure() {
+    fn executor_rolls_back_prior_commands_on_mid_batch_failure() -> Result<(), Box<dyn std::error::Error>> {
         let base = std::env::temp_dir().join(format!("rustflow_exec_rb_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let mgr = Arc::new(BackupManager::with_base_dir(base.join("backups")));
         let executor = CommandExecutor::with_backup_manager(Arc::clone(&mgr));
-        let backup_id = mgr.create_session("rollback-test").unwrap();
+        let backup_id = mgr.create_session("rollback-test")?;
 
         let flag = Arc::new(AtomicBool::new(false));
         let commands: Vec<Box<dyn TweakCommand>> = vec![
@@ -1803,6 +1835,7 @@ mod tests {
         assert!(!flag.load(Ordering::SeqCst));
 
         let _ = fs::remove_dir_all(&base);
+        Ok(())
     }
 
     #[test]

@@ -310,10 +310,13 @@ fn save_tweak_pack(app: tauri::AppHandle, files: Vec<PackFile>) -> Result<SavedP
 pub fn run() {
     if let Err(error) = tauri::Builder::default()
         .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None }))
+        .manage(Mutex::new(system::Monitor::new()))
         .invoke_handler(tauri::generate_handler![
             system::desktop_hardware,
             system::desktop_find_rust,
             system::desktop_game_running,
+            system::desktop_monitor,
+            system::desktop_ping,
             config::desktop_read_config,
             config::desktop_profile,
             config::desktop_apply_config,

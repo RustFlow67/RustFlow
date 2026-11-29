@@ -1002,46 +1002,48 @@ mod tests {
     }
 
     #[test]
-    fn hex_roundtrip_works() {
+    fn hex_roundtrip_works() -> Result<(), Box<dyn std::error::Error>> {
         let original = vec![0x01, 0x00, 0xfe, 0xff, 0x2a];
         let hex = encode_hex(&original);
         assert_eq!(hex, "0100feff2a");
-        assert_eq!(decode_hex(&hex).unwrap(), original);
+        assert_eq!(decode_hex(&hex)?, original);
+        Ok(())
     }
 
     #[test]
-    fn cfg_snapshot_and_full_restore_existing_and_absent_files() {
+    fn cfg_snapshot_and_full_restore_existing_and_absent_files() -> Result<(), Box<dyn std::error::Error>> {
         let base = std::env::temp_dir().join(format!("rustflow_backup_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let backups_root = base.join("backups");
         let game_cfg = base.join("Rust").join("cfg");
-        fs::create_dir_all(&game_cfg).unwrap();
+        fs::create_dir_all(&game_cfg)?;
 
         let existing_cfg = game_cfg.join("client.cfg");
         let new_cfg = game_cfg.join("keys.cfg");
-        fs::write(&existing_cfg, b"gc.buffer \"256\"\n").unwrap();
+        fs::write(&existing_cfg, b"gc.buffer \"256\"\n")?;
 
         let manager = BackupManager::with_base_dir(backups_root);
-        let id = manager.create_session("test-session").unwrap();
+        let id = manager.create_session("test-session")?;
 
-        manager.snapshot_cfg_file(&id, &existing_cfg).unwrap();
-        manager.snapshot_cfg_file(&id, &new_cfg).unwrap();
+        manager.snapshot_cfg_file(&id, &existing_cfg)?;
+        manager.snapshot_cfg_file(&id, &new_cfg)?;
 
         // Повторный вызов в той же сессии не должен перезатирать исходный снимок.
-        fs::write(&existing_cfg, b"gc.buffer \"4096\"\n").unwrap();
-        fs::write(&new_cfg, b"bind f1 consoletoggle\n").unwrap();
-        manager.snapshot_cfg_file(&id, &existing_cfg).unwrap();
+        fs::write(&existing_cfg, b"gc.buffer \"4096\"\n")?;
+        fs::write(&new_cfg, b"bind f1 consoletoggle\n")?;
+        manager.snapshot_cfg_file(&id, &existing_cfg)?;
 
-        let report = manager.restore_backup(Some(&id)).unwrap();
+        let report = manager.restore_backup(Some(&id))?;
         assert_eq!(report.restored_cfg_files, 2);
         assert_eq!(
-            fs::read_to_string(&existing_cfg).unwrap(),
+            fs::read_to_string(&existing_cfg)?,
             "gc.buffer \"256\"\n"
         );
         assert!(!new_cfg.exists());
-        assert!(manager.load_manifest(&id).unwrap().restored);
+        assert!(manager.load_manifest(&id)?.restored);
 
         let _ = fs::remove_dir_all(&base);
+        Ok(())
     }
 
     #[test]

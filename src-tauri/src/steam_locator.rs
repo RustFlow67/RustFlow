@@ -375,21 +375,22 @@ mod tests {
     }
 
     #[test]
-    fn build_install_paths_finds_cfg_files() {
+    fn build_install_paths_finds_cfg_files() -> Result<(), Box<dyn std::error::Error>> {
         let base = std::env::temp_dir().join(format!("rustflow_steam_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let rust_dir = base.join("steamapps").join("common").join("Rust");
         let cfg_dir = rust_dir.join("cfg");
-        fs::create_dir_all(&cfg_dir).unwrap();
-        fs::write(rust_dir.join("RustClient.exe"), b"stub").unwrap();
-        fs::write(cfg_dir.join("client.cfg"), b"gc.buffer \"2048\"\n").unwrap();
+        fs::create_dir_all(&cfg_dir)?;
+        fs::write(rust_dir.join("RustClient.exe"), b"stub")?;
+        fs::write(cfg_dir.join("client.cfg"), b"gc.buffer \"2048\"\n")?;
 
-        let paths = build_install_paths(&base, &rust_dir).unwrap();
+        let paths = build_install_paths(&base, &rust_dir)?;
         assert!(paths.client_cfg_exists);
         assert!(!paths.keys_cfg_exists);
         assert!(paths.client_cfg_path.ends_with("client.cfg"));
         assert!(paths.keys_cfg_path.ends_with("keys.cfg"));
 
         let _ = fs::remove_dir_all(&base);
+        Ok(())
     }
 }
