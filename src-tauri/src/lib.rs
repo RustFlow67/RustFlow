@@ -4,6 +4,10 @@
 //! резервного копирования в `%AppData%/RustFlow/backups/<timestamp>` и диспетчер
 //! паттерна «Команда» для безопасного применения и отката оптимизаций.
 
+pub mod backup;
+pub mod cleaner;
+pub mod config;
+pub mod system;
 pub mod backup_manager;
 pub mod command_executor;
 pub mod hardware_info;
@@ -304,9 +308,20 @@ fn save_tweak_pack(app: tauri::AppHandle, files: Vec<PackFile>) -> Result<SavedP
 /// Запускает Tauri-приложение RustFlow с регистрацией всех системных команд.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    if let Err(error) = tauri::Builder::default()
         .manage(Mutex::new(TelemetrySampler { system: System::new(), previous: None }))
         .invoke_handler(tauri::generate_handler![
+            system::desktop_hardware,
+            system::desktop_find_rust,
+            system::desktop_game_running,
+            config::desktop_read_config,
+            config::desktop_profile,
+            config::desktop_apply_config,
+            backup::desktop_list_backups,
+            backup::desktop_create_backup,
+            backup::desktop_restore_backup,
+            cleaner::desktop_scan_cleanup,
+            cleaner::desktop_clean_logs,
             read_windows_info,
             read_telemetry,
             find_rust_directory,
@@ -323,8 +338,9 @@ pub fn run() {
             find_driver_installers,
             save_tweak_pack,
         ])
-        .run(tauri::generate_context!())
-        .expect("Не удалось запустить десктопное приложение RustFlow");
+        .run(tauri::generate_context!()) {
+        eprintln!("Не удалось запустить SHIFT: {error}");
+    }
 }
 
 #[cfg(test)]

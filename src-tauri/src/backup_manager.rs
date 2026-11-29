@@ -497,28 +497,26 @@ pub fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .map_err(|e| format!("Не удалось создать папку «{}»: {e}", parent.display()))?;
     }
     let tmp_name = format!(
-        ".{}.tmp-{}",
+        ".{}.tmp-{}-{}",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-        std::process::id()
+        std::process::id(),
+        BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     );
     let tmp_path = path.with_file_name(tmp_name);
     {
         let mut f = OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .open(&tmp_path)
             .map_err(|e| format!("Не удалось открыть временный файл {}: {e}", tmp_path.display()))?;
         f.write_all(bytes)
             .and_then(|_| f.sync_all())
             .map_err(|e| format!("Ошибка записи файла {}: {e}", tmp_path.display()))?;
     }
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|e| format!("Не удалось обновить файл {}: {e}", path.display()))?;
+    if let Err(error) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Не удалось завершить сохранение {}: {error}", path.display()));
     }
-    fs::rename(&tmp_path, path)
-        .map_err(|e| format!("Не удалось завершить сохранение {}: {e}", path.display()))?;
     Ok(())
 }
 

@@ -16,6 +16,7 @@ use crate::steam_locator;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -355,10 +356,20 @@ impl TweakCommand for ClientCfgCommand {
             String::new()
         };
 
-        // Refresh the adjacent backup before each write; the transaction snapshot is retained separately.
+        // Never overwrite an existing adjacent backup; the transaction snapshot
+        // above retains the current file independently on every operation.
         if self.target == CfgTarget::Client && target_path.is_file() {
             let bak = target_path.with_file_name("client.cfg.bak");
-            write_atomic_bytes(&bak, existing.as_bytes())?;
+            match fs::OpenOptions::new().write(true).create_new(true).open(&bak) {
+                Ok(mut file) => {
+                    if let Err(error) = file.write_all(existing.as_bytes()).and_then(|_| file.sync_all()) {
+                        let _ = fs::remove_file(&bak);
+                        return Err(format!("Не удалось сохранить резервную копию: {error}"));
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {},
+                Err(error) => return Err(format!("Не удалось создать резервную копию: {error}")),
+            }
         }
         let (merged, changed_count) = merge_cfg_content(&existing, &self.entries);
         write_atomic_bytes(&target_path, merged.as_bytes())?;
@@ -1742,6 +1753,7 @@ mod tests {
         let cfg_path = base.join("Rust").join("cfg").join("client.cfg");
         fs::create_dir_all(cfg_path.parent().unwrap()).unwrap();
         fs::write(&cfg_path, b"gc.buffer \"256\"\r\ncustom.bind \"x\"\r\n").unwrap();
+        assert!(fs::write(cfg_path.with_file_name("client.cfg.bak"), b"previous-backup").is_ok());
 
         let mgr = Arc::new(BackupManager::with_base_dir(base.join("backups")));
         let backup_id = mgr.create_session("unit-cfg").unwrap();
@@ -1757,6 +1769,7 @@ mod tests {
         .unwrap();
 
         let applied = cmd.apply().unwrap();
+        assert!(matches!(fs::read(cfg_path.with_file_name("client.cfg.bak")), Ok(data) if data == b"previous-backup"));
         assert_eq!(applied.changed_count, 1);
         let after = fs::read_to_string(&cfg_path).unwrap();
         assert!(after.contains("graphics.drawdistance \"1200\""));
